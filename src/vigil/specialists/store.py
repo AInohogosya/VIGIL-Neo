@@ -250,23 +250,37 @@ class SpecialistStore:
         )
         return True
 
-    def audit(self, tenant_id: str, actor_id: str, event_type: str, outcome: str, **extra: Any) -> None:
+    def audit(self, tenant_id: str, actor_id: str, event_type: str, outcome: str, **extra: Any) -> dict[str, Any]:
+        """Persist and return a normalized event for real-time consumers."""
+        event = {
+            "event_id": new_id("sp_audit"),
+            "task_id": str(extra.get("task_id", "")),
+            "tenant_id": tenant_id,
+            "actor_id": actor_id,
+            "domain": str(extra.get("domain", "")),
+            "event_type": event_type,
+            "outcome": outcome,
+            "correlation_id": str(extra.get("correlation_id") or new_id("corr")),
+            "detail_json": extra.get("detail", {}),
+            "occurred_at": self.now(),
+        }
         self.db.execute(
             "INSERT INTO specialist_audit(event_id,task_id,tenant_id,actor_id,domain,event_type,outcome,"
             "correlation_id,detail_json,occurred_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
-                new_id("sp_audit"),
-                str(extra.get("task_id", "")),
-                tenant_id,
-                actor_id,
-                str(extra.get("domain", "")),
-                event_type,
-                outcome,
-                str(extra.get("correlation_id") or new_id("corr")),
-                json.dumps(extra.get("detail", {}), ensure_ascii=False),
-                self.now(),
+                event["event_id"],
+                event["task_id"],
+                event["tenant_id"],
+                event["actor_id"],
+                event["domain"],
+                event["event_type"],
+                event["outcome"],
+                event["correlation_id"],
+                json.dumps(event["detail_json"], ensure_ascii=False),
+                event["occurred_at"],
             ),
         )
+        return event
 
     def recent_audit(self, tenant_id: str, limit: int = 100) -> list[dict[str, Any]]:
         rows = self.db.query(

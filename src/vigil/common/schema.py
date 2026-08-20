@@ -177,6 +177,18 @@ def validate_act(act: Act) -> None:
             raise ValueError("shell act requires a non-empty command")
         if "..." in command or "<code>" in command or "complete implementation" in command.lower() or "/* implementation */" in command.lower() or "/* read nvidia nim" in command.lower() or "/* save nvidia nim" in command.lower() or "/* new task details" in command.lower() or "/* full node esm source" in command.lower():
             raise ValueError("shell act contains a code placeholder instead of concrete source")
+    if act.type == "coding_edit":
+        path = str(act.params.get("path") or "")
+        patch = act.params.get("patch")
+        if not path or not isinstance(patch, dict) or not isinstance(patch.get("new"), str):
+            raise ValueError("coding_edit requires a path and structured patch")
+        if not str(act.params.get("engagement_id") or "") or not str(act.params.get("expected_hash") or ""):
+            raise ValueError("coding_edit requires engagement_id and expected_hash")
+    if act.type == "coding_test" and (
+        not str(act.params.get("engagement_id") or "")
+        or not str(act.params.get("command_name") or "")
+    ):
+        raise ValueError("coding_test requires engagement_id and command_name")
     if act.type == "edit":
         path = str(act.params.get("path") or "")
         patch = act.params.get("patch")
@@ -222,6 +234,8 @@ ACT_TYPES = frozenset(
     {
         "shell",
         "edit",
+        "coding_edit",
+        "coding_test",
         "read",
         "remember",
         "spawn_deed",

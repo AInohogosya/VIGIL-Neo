@@ -166,3 +166,27 @@ async def test_approval_requires_a_second_actor(tmp_path) -> None:
     reviewer = actor("sales_manager", actor_id="reviewer")
     assert service.decide_approval(actor=reviewer, approval_id=approval["approval_id"], approved=True)
     assert service.snapshot(actor=reviewer)["pending_approvals"] == []
+
+
+@pytest.mark.asyncio
+async def test_specialist_audit_observer_receives_durable_lifecycle_events(tmp_path) -> None:
+    observed: list[dict[str, object]] = []
+    service = SpecialistService(
+        memory=MemoryStore(tmp_path / "memory.db"),
+        complete=complete_sales,
+        audit_observer=observed.append,
+    )
+
+    result = await service.run(
+        domain="sales",
+        task_type="lead_research",
+        actor=actor("sales_rep"),
+        payload={"company_name": "Example"},
+        evidence=[],
+    )
+
+    assert [event["event_type"] for event in observed] == ["task.started", "task.completed"]
+    assert all(event["task_id"] == result.task_id for event in observed)
+    persisted = service.snapshot(actor=actor("sales_rep"))["audit"]
+    assert [event["event_id"] for event in persisted] == [event["event_id"] for event in reversed(observed)]
+    assert observed[-1]["detail_json"] == {"task_type": "lead_research", "review_required": False}

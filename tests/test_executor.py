@@ -52,11 +52,11 @@ class TestExecutorGating:
     def test_critical_with_channel_approves(self, demesne, memory):
         ex = Executor(workspace=demesne, memory=memory, gate=AutoGate(critical_channel="cli"))
         act = Act(
-            type="shell", reason="inspect processes", params={"command": "ps aux --sort=-%cpu"}
+            type="shell", reason="list signal names", params={"command": "kill -l"}
         )
         receipt = run(ex.execute(act))
         assert receipt.ok
-        assert receipt.approved_by == "auto-policy:core"
+        assert receipt.approved_by == "cli:operator"
 
     def test_high_refusal_raises_consent_required(self, demesne, memory):
         async def deny(_act):
@@ -91,6 +91,22 @@ class TestExecutorGating:
         assert receipt.ok
         assert secret not in receipt.stdout
         assert "[REDACTED]" in receipt.stdout
+
+    def test_handler_nonzero_exit_is_propagated_to_the_receipt(self, demesne, memory):
+        ex = Executor(workspace=demesne, memory=memory, gate=AutoGate())
+        receipt = run(
+            ex.execute(
+                Act(
+                    type="shell",
+                    reason="verify failure propagation",
+                    params={"command": "false"},
+                )
+            )
+        )
+
+        assert not receipt.ok
+        assert receipt.exit_code == 1
+        assert receipt.error == "shell exited with code 1"
 
     def test_edit_applies_content(self, demesne, memory):
         target = demesne / "hearth" / "notes.md"

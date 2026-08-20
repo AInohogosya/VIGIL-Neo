@@ -23,6 +23,7 @@
 | [設定](configuration.md) | 既定値、保存先、検証規則 |
 | [端末 UI](cui.md) | CUI の実在する操作 |
 | [Web ダッシュボード](web.md) | localhost ダッシュボードと API の範囲 |
+| [継続検討](deliberation.md) | 長期テーマの自律的な再検討、通知、管理方法 |
 | [アーキテクチャ](architecture.md) | 現在のモジュール構成と処理経路 |
 | [データとプライバシー](privacy-and-data.md) | ローカル保存・秘密情報・限界 |
 | [開発](development.md) | 開発環境と検証コマンド |

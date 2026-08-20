@@ -94,6 +94,34 @@ class Sandbox:
             env["no_proxy"] = "*"
         return env
 
+    async def run_argv(
+        self,
+        argv: tuple[str, ...],
+        cwd: Path | None = None,
+        timeout: float | None = None,
+        env: dict[str, str] | None = None,
+    ) -> tuple[int, str, str, int]:
+        """Run a prevalidated argv without reparsing it as a shell string."""
+        if not argv or any(not isinstance(item, str) or not item.strip() for item in argv):
+            raise SandboxError("argv must contain non-empty string arguments")
+        cwd = (cwd or self.workspace).resolve()
+        if not self.allow_workspace_escape and not cwd.is_relative_to(self.workspace):
+            raise SandboxError(f"cwd {cwd} is outside the workspace")
+        timeout = timeout or self.timeout
+        start = time.monotonic()
+        proc = await asyncio.create_subprocess_exec(
+            *argv, cwd=cwd, env=self._env(env), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except TimeoutError:
+            proc.kill()
+            await proc.wait()
+            duration = int((time.monotonic() - start) * 1000)
+            return 124, "", f"timed out after {timeout}s", duration
+        duration = int((time.monotonic() - start) * 1000)
+        return proc.returncode or 0, stdout_b.decode(errors="replace"), stderr_b.decode(errors="replace"), duration
+
     async def run(
         self,
         command: str,

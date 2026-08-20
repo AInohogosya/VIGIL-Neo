@@ -36,6 +36,7 @@ SOURCE_CHANNELS = (
     "approval",
     "operator",
     "undercurrent",
+    "deliberation",
 )
 
 USER_CHANNELS = frozenset(

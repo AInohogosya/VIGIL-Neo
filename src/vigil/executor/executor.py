@@ -57,6 +57,8 @@ RISK_OF_ACT: dict[str, str] = {
     "spawn_deed": "MEDIUM",
     "shell": "HIGH",
     "edit": "HIGH",
+    "coding_edit": "HIGH",
+    "coding_test": "HIGH",
     "git": "HIGH",
     "kill": "CRITICAL",
 }
@@ -201,6 +203,7 @@ class Executor:
         speak_sink: Callable[[dict], Awaitable[str]] | None = None,
         letter_sink: Callable[[dict], Awaitable[str]] | None = None,
         sleep_request: Callable[[str], bool] | None = None,
+        coding_guard: Any | None = None,
     ) -> None:
         self.workspace = Path(workspace).resolve()
         self.memory = memory
@@ -215,6 +218,7 @@ class Executor:
         self._speak_sink = speak_sink
         self._letter_sink = letter_sink
         self._sleep_request = sleep_request
+        self._coding_guard = coding_guard
         self._current_mode: str = "policy"
         self._sandbox_overrides: dict[str, Any] = {}
         self._enabled_tools: set[str] = normalize_tools(None)
@@ -282,6 +286,10 @@ class Executor:
         """Bind the Core callback used by the cortex's ``sleep`` act."""
         self._sleep_request = callback
 
+    def bind_coding_guard(self, guard: Any) -> None:
+        """Bind the manifest validator for first-class coding actions."""
+        self._coding_guard = guard
+
     def apply_sandbox_overrides(self, overrides: dict[str, Any]) -> None:
         self._sandbox_overrides = overrides
         self.sandbox = _build_sandbox(self.workspace, overrides)
@@ -344,6 +352,18 @@ class Executor:
             receipt.stdout = redact(str(result.get("stdout", "")))[:4000]
             receipt.output = redact(str(result.get("output", "")))[:4000]
             receipt.diff_hashes = result.get("diff_hashes", {})
+            handler_exit_code = result.get("exit_code", 0)
+            if isinstance(handler_exit_code, bool) or not isinstance(handler_exit_code, int):
+                raise ValueError("act handler exit_code must be an integer")
+            receipt.exit_code = handler_exit_code
+            handler_error = str(result.get("error", "")).strip()
+            if handler_error:
+                receipt.error = redact(handler_error)[:500]
+                if receipt.exit_code == 0:
+                    receipt.exit_code = 1
+            elif receipt.exit_code != 0:
+                stderr = str(result.get("stderr", "")).strip()
+                receipt.error = redact(stderr or f"{act.type} exited with code {receipt.exit_code}")[:500]
             # Sending an act must never stage or commit unrelated operator changes.
         except Exception as exc:  # noqa: BLE001 - receipts capture all failures
             receipt.exit_code = 1
@@ -437,6 +457,23 @@ class Executor:
             patch = {"old": current, "new": str(patch.get("new", ""))}
         note = apply_edit(target, patch, workspace=workspace)
         return {"output": note or "patched OK"}
+    async def _do_coding_edit(self, params: dict) -> dict:
+        if self._coding_guard is None:
+            raise PermissionError("coding capability is not configured")
+        target = self._coding_guard.validate_edit(params)
+        if not target.is_relative_to(self.workspace.resolve()):
+            raise PermissionError("coding manifest workspace does not match executor workspace")
+        return await self._do_edit({**params, "path": str(target)})
+
+    async def _do_coding_test(self, params: dict) -> dict:
+        if self._coding_guard is None:
+            raise PermissionError("coding capability is not configured")
+        workspace, argv, timeout = self._coding_guard.command_argv(params)
+        if workspace != self.workspace.resolve():
+            raise PermissionError("coding manifest workspace does not match executor workspace")
+        exit_code, out, err, _duration = await self.sandbox.run_argv(argv, cwd=workspace, timeout=timeout)
+        return {"stdout": out[:4000], "stderr": err[:4000], "exit_code": exit_code}
+
     async def _do_remember(self, params: dict) -> dict:
         node_id = self.memory.add_node(
             kind=params.get("kind", "fact"),

@@ -21,6 +21,7 @@ from vigil.specialists.store import SpecialistStore
 SPECIALIST_GENERATION_TIMEOUT_SECONDS = 75.0
 
 Completion = Callable[[str, str], Awaitable[str]]
+AuditObserver = Callable[[dict[str, Any]], None]
 
 
 class SpecialistService:
@@ -30,13 +31,35 @@ class SpecialistService:
     It can generate drafts, evidence-led analyses, plans, and review artifacts only.
     """
 
-    def __init__(self, *, memory: Any, complete: Completion | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        memory: Any,
+        complete: Completion | None = None,
+        audit_observer: AuditObserver | None = None,
+    ) -> None:
         self.store = SpecialistStore(memory.db)
         self._complete = complete
+        self._audit_observer = audit_observer
 
     @property
     def enabled(self) -> bool:
         return self._complete is not None
+
+    def set_audit_observer(self, observer: AuditObserver | None) -> None:
+        """Attach a non-blocking consumer for durable specialist audit events."""
+        self._audit_observer = observer
+
+    def _audit(self, **kwargs: Any) -> None:
+        event = self.store.audit(**kwargs)
+        observer = self._audit_observer
+        if observer is None:
+            return
+        try:
+            observer(dict(event))
+        except Exception:
+            # Log visibility must never interrupt a bounded specialist workflow.
+            return
 
     async def run(
         self,
@@ -61,7 +84,7 @@ class SpecialistService:
         try:
             validate_task(task)
         except (KeyError, SpecialistPolicyError) as exc:
-            self.store.audit(
+            self._audit(
                 tenant_id=actor.tenant_id,
                 actor_id=actor.actor_id,
                 event_type="task.rejected",
@@ -73,7 +96,7 @@ class SpecialistService:
             raise SpecialistPolicyError(str(exc)) from exc
 
         self.store.create_task(task)
-        self.store.audit(
+        self._audit(
             tenant_id=actor.tenant_id,
             actor_id=actor.actor_id,
             event_type="task.started",
@@ -96,7 +119,7 @@ class SpecialistService:
                 review_required=review_required,
             )
             self.store.complete_task(result)
-            self.store.audit(
+            self._audit(
                 tenant_id=actor.tenant_id,
                 actor_id=actor.actor_id,
                 event_type="task.completed",
@@ -104,12 +127,12 @@ class SpecialistService:
                 task_id=task.task_id,
                 domain=domain,
                 correlation_id=correlation_id,
-                detail={"review_required": review_required},
+                detail={"task_type": task_type, "review_required": review_required},
             )
             return result
         except Exception as exc:
             self.store.fail_task(task.task_id, f"{type(exc).__name__}: {exc}")
-            self.store.audit(
+            self._audit(
                 tenant_id=actor.tenant_id,
                 actor_id=actor.actor_id,
                 event_type="task.failed",
@@ -117,7 +140,7 @@ class SpecialistService:
                 task_id=task.task_id,
                 domain=domain,
                 correlation_id=correlation_id,
-                detail={"error": type(exc).__name__},
+                detail={"task_type": task_type, "error": type(exc).__name__},
             )
             raise
 
@@ -251,20 +274,24 @@ class SpecialistService:
             input=stored["input_json"],
         )
         approval = self.store.create_approval(task, action_type, payload)
-        self.store.audit(
+        self._audit(
             tenant_id=tenant_id,
             actor_id=actor.actor_id,
             event_type="approval.requested",
             outcome="success",
             task_id=task_id,
             domain=task.domain,
-            detail={"approval_id": approval.approval_id, "action_type": action_type},
+            detail={
+                "approval_id": approval.approval_id,
+                "action_type": action_type,
+                "task_type": task.task_type,
+            },
         )
         return approval.to_dict()
 
     def decide_approval(self, *, actor: Actor, approval_id: str, approved: bool, reason: str = "") -> bool:
         decided = self.store.decide_approval(actor.tenant_id, approval_id, actor, approved, reason)
-        self.store.audit(
+        self._audit(
             tenant_id=actor.tenant_id,
             actor_id=actor.actor_id,
             event_type="approval.decided",

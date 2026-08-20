@@ -51,6 +51,33 @@ DEFAULTS: dict[str, Any] = {
             "tools": {"read": "auto", "remember": "auto", "sleep": "auto", "speak": "auto"},
         },
     },
+    "agency": {
+        "enabled": False,
+        "max_active_engagements": 2,
+        "max_actions_per_activation": 6,
+        "max_model_rounds_per_activation": 4,
+        "max_activation_seconds": 300,
+        "idle_poll_seconds": 30,
+        "require_explicit_autonomy_grant": True,
+        "coding": {
+            "enabled": False,
+            "allowed_workspaces": [],
+            "allow_commits": False,
+            "allow_dependency_changes": False,
+            "max_changed_files": 12,
+            "max_diff_lines": 800,
+        },
+        "communication": {
+            "enabled": False,
+            "default_initiative": "responses_only",
+            "quiet_hours_start": "22:00",
+            "quiet_hours_end": "08:00",
+            "timezone": "Asia/Tokyo",
+            "minimum_update_interval_minutes": 120,
+            "maximum_autonomous_followups": 1,
+        },
+        "budgets": {"daily_model_calls": 100, "daily_tool_runs": 200, "daily_agent_messages": 10},
+    },
     "permission_overrides": {
         "sandbox": {
             "network_deny": True,
@@ -124,6 +151,7 @@ def _validate_config_data(data: dict[str, Any]) -> None:
     _validate_permission_mode(mode)
     _validate_tools(data.get("tools", {}))
     _validate_autonomy(data.get("autonomy", {}))
+    _validate_agency(data.get("agency", {}))
 
 
 def validate_config_data(data: dict[str, Any]) -> None:
@@ -184,6 +212,50 @@ def _validate_autonomy(autonomy: Any) -> None:
             "autonomy.action_policy.tools values must be auto, approval, or disabled "
             f"(invalid: {', '.join(invalid)})"
         )
+
+
+def _validate_agency(agency: Any) -> None:
+    """Validate explicit-opt-in human-cadence controls before runtime assembly."""
+    if not isinstance(agency, dict):
+        raise ConfigRefusedError("agency must be a mapping")
+    if not isinstance(agency.get("enabled", False), bool):
+        raise ConfigRefusedError("agency.enabled must be a boolean")
+    for key, minimum in (
+        ("max_active_engagements", 1), ("max_actions_per_activation", 1),
+        ("max_model_rounds_per_activation", 1), ("max_activation_seconds", 1),
+        ("idle_poll_seconds", 1),
+    ):
+        try:
+            value = int(agency.get(key, DEFAULTS["agency"][key]))
+        except (TypeError, ValueError) as exc:
+            raise ConfigRefusedError(f"agency.{key} must be an integer") from exc
+        if value < minimum:
+            raise ConfigRefusedError(f"agency.{key} must be at least {minimum}")
+    if not isinstance(agency.get("require_explicit_autonomy_grant", True), bool):
+        raise ConfigRefusedError("agency.require_explicit_autonomy_grant must be a boolean")
+    coding = agency.get("coding", {})
+    if not isinstance(coding, dict) or not isinstance(coding.get("enabled", False), bool):
+        raise ConfigRefusedError("agency.coding must be a mapping with a boolean enabled value")
+    if not isinstance(coding.get("allowed_workspaces", []), list):
+        raise ConfigRefusedError("agency.coding.allowed_workspaces must be a list")
+    for key in ("max_changed_files", "max_diff_lines"):
+        if int(coding.get(key, DEFAULTS["agency"]["coding"][key])) < 1:
+            raise ConfigRefusedError(f"agency.coding.{key} must be positive")
+    communication = agency.get("communication", {})
+    if not isinstance(communication, dict) or not isinstance(communication.get("enabled", False), bool):
+        raise ConfigRefusedError("agency.communication must be a mapping with a boolean enabled value")
+    if str(communication.get("default_initiative", "responses_only")) not in {
+        "responses_only", "milestones_and_blockers", "all_allowed", "silent"
+    }:
+        raise ConfigRefusedError("agency.communication.default_initiative is invalid")
+    import re
+    for key in ("quiet_hours_start", "quiet_hours_end"):
+        quiet_value = str(communication.get(key, DEFAULTS["agency"]["communication"][key]))
+        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", quiet_value):
+            raise ConfigRefusedError(f"agency.communication.{key} must use HH:MM")
+    budgets = agency.get("budgets", {})
+    if not isinstance(budgets, dict) or any(int(value) < 0 for value in budgets.values()):
+        raise ConfigRefusedError("agency.budgets must contain non-negative integer limits")
 
 
 def validate_governance(gov: dict[str, Any]) -> dict[str, Any]:

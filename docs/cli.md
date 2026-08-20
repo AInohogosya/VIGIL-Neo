@@ -21,6 +21,7 @@
 | `vigil run` | `--ticks N`、`--dry`、`--demesne` | UI なしで core loop を実行する。HIGH act は terminal prompt、CRITICAL act は拒否する |
 | `vigil cui` | `--demesne` | 既存 Demesne に対して CUI を起動する。bootstrap や key prompt はしない |
 | `vigil web` | `--host`、`--port/-p`、`--no-browser`、`--lang`、`--demesne` | dashboard を起動する。`--host` は localhost アドレス以外を拒否する実装 |
+| `vigil deliberate` | `start` / `list` / `pause` / `resume` / `stop` / `updates`、`--topic`、`--context`、`--every-minutes`、`--min-update-minutes` | 長期テーマの再検討セッションを永続化・管理する。実際の再検討は自律実行が有効な通常ランタイムで行う |
 | `vigil telegram` | なし | `VIGIL_TELEGRAM_TOKEN` または保存済み `telegram:api_key` を用い long polling を開始する |
 
 ## `vigil env`

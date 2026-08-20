@@ -237,6 +237,9 @@ def _intent(row: dict[str, Any]) -> ActionIntent:
         data_class=DataClass(str(row["data_class"])),
         approval_id=row.get("approval_id"),
         created_at=str(row["created_at"]),
+        engagement_id=row.get("engagement_id"),
+        initiative_proposal_id=row.get("initiative_proposal_id"),
+        wake_condition_id=row.get("wake_condition_id"),
     )
 
 
@@ -443,12 +446,14 @@ class GovernanceStore:
             self.db.execute(
                 "INSERT INTO governance_intents (id, goal_session_id, plan_node_id, capability_id, capability_version, effect, "
                 "target, parameter_digest, idempotency_key, grant_ref, required_evidence_ids, requested_by, expires_at, "
-                "data_class, approval_id, created_at, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "data_class, approval_id, created_at, engagement_id, initiative_proposal_id, wake_condition_id, status) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     intent.id, intent.goal_session_id, intent.plan_node_id, intent.capability_id, intent.capability_version,
                     intent.effect.value, _json(dataclass_payload(intent.target)), intent.parameter_digest, intent.idempotency_key,
                     intent.grant_ref, _json(intent.required_evidence_ids), intent.requested_by, intent.expires_at,
-                    intent.data_class.value, intent.approval_id, intent.created_at, "created",
+                    intent.data_class.value, intent.approval_id, intent.created_at, intent.engagement_id,
+                    intent.initiative_proposal_id, intent.wake_condition_id, "created",
                 ),
             )
             return intent

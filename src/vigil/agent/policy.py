@@ -61,6 +61,9 @@ class PolicyEngine:
             return self._decision(intent, Decision.DENY, ("goal.not_executable",))
         if self._is_circuit_open(goal, intent):
             return self._decision(intent, Decision.HOLD, ("circuit_breaker.open",))
+        initiative_reason = self._initiative_reason(goal, intent)
+        if initiative_reason:
+            return self._decision(intent, Decision.HOLD, (initiative_reason,))
         try:
             expires = parse_timestamp(intent.expires_at)
         except ValueError:
@@ -104,6 +107,38 @@ class PolicyEngine:
     def _is_circuit_open(self, goal: GoalSession, intent: ActionIntent) -> bool:
         scopes = (f"goal:{goal.id}", f"capability:{intent.capability_id}", f"owner:{goal.owner_id}")
         return any((state := self.store.circuit_state(scope)) is not None and state[0] == "open" for scope in scopes)
+
+    def _initiative_reason(self, goal: GoalSession, intent: ActionIntent) -> str | None:
+        """Validate an autonomous continuation's durable causal chain.
+
+        Existing interactive and legacy scheduler calls retain compatibility.  Once
+        an action claims an Engagement or Initiative Proposal, all links must be
+        valid and open; model output cannot manufacture a stale or unrelated
+        proposal to broaden its authority.
+        """
+        has_any = any((intent.engagement_id, intent.initiative_proposal_id, intent.wake_condition_id))
+        if not has_any:
+            return None
+        if not intent.engagement_id or not intent.initiative_proposal_id:
+            return "agency.initiative_trace_incomplete"
+        engagement = self.store.db.query_one(
+            "SELECT goal_session_id, status FROM governance_engagements WHERE id=?", (intent.engagement_id,)
+        )
+        if engagement is None or str(engagement["goal_session_id"]) != goal.id:
+            return "agency.engagement_not_authorized_for_goal"
+        if str(engagement["status"]) in {"paused", "completed", "abandoned", "failed"}:
+            return "agency.engagement_not_active"
+        proposal = self.store.db.query_one(
+            "SELECT engagement_id, status, wake_condition_id FROM governance_initiative_proposals WHERE id=?",
+            (intent.initiative_proposal_id,),
+        )
+        if proposal is None or str(proposal["engagement_id"]) != intent.engagement_id:
+            return "agency.initiative_not_authorized"
+        if str(proposal["status"]) != "open":
+            return "agency.initiative_not_open"
+        if intent.wake_condition_id and str(proposal.get("wake_condition_id") or "") != intent.wake_condition_id:
+            return "agency.wake_condition_mismatch"
+        return None
 
     def _evidence_decision(self, intent: ActionIntent, state: WorldState | None) -> Decision | None:
         # Incomplete observation is permitted only for read-only discovery.  A

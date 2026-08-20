@@ -390,6 +390,9 @@ class ActionIntent:
     data_class: DataClass = DataClass.PRIVATE
     approval_id: str | None = None
     created_at: str = field(default_factory=utc_now)
+    engagement_id: str | None = None
+    initiative_proposal_id: str | None = None
+    wake_condition_id: str | None = None
 
     def validate(self) -> None:
         if not all(
@@ -406,6 +409,10 @@ class ActionIntent:
             raise DomainValidationError("intent is missing a required identifier or digest")
         if self.requested_by not in {"agent", "user", "schedule"}:
             raise DomainValidationError("intent requested_by must be agent, user, or schedule")
+        if self.initiative_proposal_id and not self.engagement_id:
+            raise DomainValidationError("initiative-backed intent requires an engagement")
+        if self.wake_condition_id and not self.initiative_proposal_id:
+            raise DomainValidationError("wake-backed intent requires an initiative proposal")
         self.target.validate()
         expires = parse_timestamp(self.expires_at)
         if expires <= datetime.now(UTC):

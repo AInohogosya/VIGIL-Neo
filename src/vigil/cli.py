@@ -33,8 +33,10 @@ import threading
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import typer
 
@@ -84,7 +86,11 @@ app = typer.Typer(
     add_completion=False,
 )
 env_app = typer.Typer(help="environment bootstrap and verification", no_args_is_help=True)
+engagement_app = typer.Typer(help="inspect and control durable governed engagements", no_args_is_help=True)
+autonomy_app = typer.Typer(help="inspect and control autonomous engagement activation", no_args_is_help=True)
 app.add_typer(env_app, name="env")
+app.add_typer(engagement_app, name="engagement")
+app.add_typer(autonomy_app, name="autonomy")
 
 
 # --------------------------------------------------------------------------- #
@@ -149,6 +155,121 @@ def _print_probes(results: list[Any], json_mode: bool) -> None:
     print(f"\n{failed} failed of {len(results)}")
     if failed:
         raise typer.Exit(code=3)
+
+
+# --------------------------------------------------------------------------- #
+# durable engagement and autonomy controls
+# --------------------------------------------------------------------------- #
+def _agency_runtime_for_cli(demesne: str | None) -> _CoreRuntime:
+    return _build_core_runtime(_config(demesne), dry=True)
+
+
+@engagement_app.command("list", help="list durable engagements and their next state")
+def engagement_list(
+    demesne: str | None = typer.Option(None, "--demesne", "-d"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    runtime = _agency_runtime_for_cli(demesne)
+    store = runtime.agency["store"]
+    rows = [
+        {
+            "id": item.id, "status": item.status.value, "title": item.title,
+            "goal_session_id": item.goal_session_id, "active_step_id": item.active_step_id,
+            "updated_at": item.updated_at, "next_wake": [wake.type for wake in store.active_wake_conditions() if wake.engagement_id == item.id],
+        }
+        for item in store.engagements()
+    ]
+    if json_out:
+        typer.echo(json.dumps(rows, ensure_ascii=False, indent=2))
+        return
+    if not rows:
+        typer.echo("no durable engagements")
+        return
+    for row in rows:
+        typer.echo(f"{row['id']}  [{row['status']}]  {row['title']}  step={row['active_step_id'] or '-'}")
+
+
+@engagement_app.command("show", help="show traceable state, budgets, verification, and planned communication")
+def engagement_show(
+    engagement_id: str = typer.Argument(...),
+    demesne: str | None = typer.Option(None, "--demesne", "-d"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    trace = _agency_runtime_for_cli(demesne).agency["store"].trace(engagement_id)
+    if json_out:
+        typer.echo(json.dumps(trace, ensure_ascii=False, indent=2))
+        return
+    engagement = trace["engagement"]
+    typer.echo(f"{engagement['id']}  [{engagement['status']}]  {engagement['title']}")
+    typer.echo(f"goal={engagement['goal_session_id']} revision={engagement['revision']} active_step={engagement['active_step_id'] or '-'}")
+    typer.echo(f"budget={json.dumps(trace['budget'], ensure_ascii=False)}")
+    if trace["verification"]:
+        typer.echo(f"verification={trace['verification']['status']}")
+
+
+@engagement_app.command("pause", help="prevent a durable engagement from receiving new autonomous activation")
+def engagement_pause(engagement_id: str = typer.Argument(...), demesne: str | None = typer.Option(None, "--demesne", "-d")) -> None:
+    lifecycle = _agency_runtime_for_cli(demesne).agency["lifecycle"]
+    result = lifecycle.pause(engagement_id)
+    typer.echo(f"paused {result.id}")
+
+
+@engagement_app.command("resume", help="make a paused or blocked engagement eligible for a future wakeup")
+def engagement_resume(engagement_id: str = typer.Argument(...), demesne: str | None = typer.Option(None, "--demesne", "-d")) -> None:
+    lifecycle = _agency_runtime_for_cli(demesne).agency["lifecycle"]
+    result = lifecycle.resume(engagement_id)
+    typer.echo(f"resumed {result.id}")
+
+
+@engagement_app.command("cancel", help="abandon an engagement and cancel all future wake conditions")
+def engagement_cancel(
+    engagement_id: str = typer.Argument(...),
+    reason: str = typer.Option("cancelled by operator", "--reason"),
+    demesne: str | None = typer.Option(None, "--demesne", "-d"),
+) -> None:
+    lifecycle = _agency_runtime_for_cli(demesne).agency["lifecycle"]
+    result = lifecycle.abandon(engagement_id, reason)
+    typer.echo(f"abandoned {result.id}")
+
+
+@engagement_app.command("approve", help="record operator resolution and resume the related engagement planning state")
+def engagement_approve(
+    decision_id: str = typer.Argument(...),
+    engagement_id: str = typer.Option(..., "--engagement"),
+    demesne: str | None = typer.Option(None, "--demesne", "-d"),
+) -> None:
+    runtime = _agency_runtime_for_cli(demesne)
+    runtime.memory.audit("operator", "engagement_approval", engagement_id, decision_id)
+    result = runtime.agency["lifecycle"].resume(engagement_id)
+    typer.echo(f"approval {decision_id} recorded; engagement {result.id} resumed for replanning")
+
+
+@engagement_app.command("budget", help="show durable engagement resource budgets")
+def engagement_budget(engagement_id: str = typer.Argument(...), demesne: str | None = typer.Option(None, "--demesne", "-d")) -> None:
+    budget = _agency_runtime_for_cli(demesne).agency["store"].budget_status(engagement_id)
+    typer.echo(json.dumps(budget, ensure_ascii=False, indent=2))
+
+
+@autonomy_app.command("status", help="show global autonomous engagement activation status")
+def autonomy_status(demesne: str | None = typer.Option(None, "--demesne", "-d")) -> None:
+    runtime = _agency_runtime_for_cli(demesne)
+    paused = bool(runtime.agency["store"].governance.preference("local-owner", "agency_paused", False))
+    configured = bool(runtime.cfg.get("agency", "enabled", default=False))
+    typer.echo(json.dumps({"configured": configured, "paused": paused, "active_engagements": len(runtime.agency["store"].recoverable_engagements())}, ensure_ascii=False))
+
+
+@autonomy_app.command("pause", help="globally stop new autonomous engagement work and proactive message initiation")
+def autonomy_pause(demesne: str | None = typer.Option(None, "--demesne", "-d")) -> None:
+    runtime = _agency_runtime_for_cli(demesne)
+    runtime.agency["store"].governance.set_preference("local-owner", "agency_paused", True, source="user")
+    typer.echo("autonomous engagement activation paused")
+
+
+@autonomy_app.command("resume", help="allow explicitly enabled autonomous engagement activation again")
+def autonomy_resume(demesne: str | None = typer.Option(None, "--demesne", "-d")) -> None:
+    runtime = _agency_runtime_for_cli(demesne)
+    runtime.agency["store"].governance.set_preference("local-owner", "agency_paused", False, source="user")
+    typer.echo("autonomous engagement activation resumed")
 
 
 # --------------------------------------------------------------------------- #
@@ -831,6 +952,78 @@ def _detect_lang() -> str:
 
 
 
+@app.command("deliberate", help="create and manage long-horizon deliberation sessions")
+def deliberate(
+    action: str = typer.Argument(..., help="start, list, pause, resume, stop, or updates"),
+    topic: str = typer.Option("", "--topic", help="topic to revisit over time (required for start)"),
+    title: str = typer.Option("", "--title", help="short session title"),
+    context: str = typer.Option("cui:local:session_default", "--context", help="delivery context, e.g. telegram:dm:<chat-id>"),
+    every_minutes: int = typer.Option(30, "--every-minutes", min=1, help="minimum time between reviews"),
+    min_update_minutes: int = typer.Option(15, "--min-update-minutes", min=0, help="minimum time between sent reports"),
+    session_id: str = typer.Option("", "--session-id", help="existing session ID for management actions"),
+    demesne: str | None = typer.Option(None, "--demesne", help="override the Demesne path"),
+) -> None:
+    """Manage user-owned deliberation sessions; a running VIGIL loop performs reviews."""
+    from vigil.common.contextkey import parse as parse_context_key
+    from vigil.common.memorydb import MemoryStore
+    from vigil.deliberation.service import DeliberationSession, DeliberationStore
+
+    cfg = _config(demesne)
+    if not demesne_exists(cfg.demesne_root):
+        raise _die("no demesne available", hint="run `vigil up` once before creating a deliberation")
+    store = DeliberationStore(MemoryStore(cfg.demesne_root / "memory" / "memory.db").db)
+    normalized = action.strip().lower()
+    if normalized == "start":
+        if not topic.strip():
+            raise _die("--topic is required for `vigil deliberate start`")
+        try:
+            parse_context_key(context)
+        except Exception as exc:  # noqa: BLE001 - CLI turns validation into an actionable hint
+            raise _die(f"invalid --context: {exc}") from exc
+        now = datetime.now(UTC).isoformat()
+        session = DeliberationSession(
+            id=f"delib_{uuid4().hex}",
+            owner_id="local-owner",
+            title=title.strip() or topic.strip()[:120],
+            topic=topic.strip(),
+            context_key=context,
+            cadence_seconds=every_minutes * 60,
+            min_update_interval_seconds=min_update_minutes * 60,
+            next_run_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+        store.create(session)
+        _ok(f"deliberation {session.id} created; start a VIGIL loop to review it")
+        typer.echo(f"  topic: {session.title}")
+        typer.echo(f"  context: {session.context_key}; review cadence: {every_minutes} min")
+        return
+    if normalized == "list":
+        sessions = store.sessions()
+        if not sessions:
+            typer.echo("no deliberation sessions")
+            return
+        for session in sessions:
+            typer.echo(f"{session.id}  [{session.status}]  {session.title}  next={session.next_run_at}")
+        return
+    if not session_id.strip():
+        raise _die("--session-id is required for this action")
+    if normalized in {"pause", "resume", "stop"}:
+        status = {"pause": "paused", "resume": "active", "stop": "cancelled"}[normalized]
+        updated = store.set_status(session_id, status)
+        _ok(f"deliberation {updated.id} is now {updated.status}")
+        return
+    if normalized == "updates":
+        updates = store.updates(session_id)
+        if not updates:
+            typer.echo("no user-visible updates yet")
+            return
+        for item in reversed(updates):
+            typer.echo(f"[{item.created_at}]\n{item.text}\n")
+        return
+    raise _die("unknown action", hint="use start, list, pause, resume, stop, or updates")
+
+
 @app.command("telegram", help="run the loop with a Telegram long-poll bot (VIGIL_TELEGRAM_TOKEN)")
 def telegram() -> None:
     cfg = _config()
@@ -946,6 +1139,8 @@ class _CoreRuntime:
     core: Any
     specialists: Any
     undercurrent: Any
+    deliberation: Any
+    agency: Any
 
 
 def _build_core_runtime(
@@ -966,6 +1161,13 @@ def _build_core_runtime(
     ``speak_sink`` receives `speak` acts for user-facing responses.
     ``ack_adapters`` are channel adapters for pre-task acknowledgments.
     """
+    from vigil.agency.coding import CodingGuard
+    from vigil.agency.communication import CommunicationSteward
+    from vigil.agency.executive import ExecutiveController
+    from vigil.agency.initiative import InitiativeEngine
+    from vigil.agency.lifecycle import EngagementLifecycle
+    from vigil.agency.store import AgencyStore
+    from vigil.agency.verification import VerificationEngine
     from vigil.agent.orchestrator import GoalOrchestrator
     from vigil.agent.store import GovernanceStore
     from vigil.common.loom import Creed, Loom
@@ -975,6 +1177,7 @@ def _build_core_runtime(
     from vigil.core.cortex import Cortex
     from vigil.core.metronome import Metronome
     from vigil.core.vitals import Vitals
+    from vigil.deliberation.service import DeliberationScheduler, DeliberationStore
     from vigil.executor.executor import Approval, Executor, PolicyGate
     from vigil.gateway.ack import AckConfig, ResponseCoordinator, build_ack_responder
     from vigil.providers.registry import ProviderRegistry
@@ -984,6 +1187,7 @@ def _build_core_runtime(
     from vigil.sleep.sleep import SleepPipeline
     from vigil.specialists.orchestrator import (
         SpecialistDelegateRouter,
+        is_specialist_inventory_followup,
         is_specialist_inventory_question,
         specialist_inventory_response,
     )
@@ -1051,14 +1255,32 @@ def _build_core_runtime(
     specialist_service = SpecialistService(memory=memory, complete=None if dry else llm)
     specialist_router = SpecialistDelegateRouter(specialist_service)
 
-    def specialist_catalog_reply(text: str) -> str | None:
-        if not is_specialist_inventory_question(text):
+    def specialist_catalog_reply(
+        text: str,
+        conversation: list[dict[str, Any]],
+    ) -> str | None:
+        messages = [
+            {
+                "kind": "user" if turn.get("role") == "user" else "vigil",
+                "text": str(turn.get("content", "")),
+            }
+            for turn in conversation
+        ]
+        if not (
+            is_specialist_inventory_question(text)
+            or is_specialist_inventory_followup(text, messages)
+        ):
             return None
         return specialist_inventory_response(
             text,
             lang="ja" if not text.isascii() else "en",
             provider_ready=specialist_service.enabled,
         )
+    governance_store = GovernanceStore(memory)
+    agency_store = AgencyStore(governance_store)
+    agency_enabled = bool(cfg.get("agency", "enabled", default=False))
+    coding_enabled = agency_enabled and bool(cfg.get("agency", "coding", "enabled", default=False))
+    coding_guard = CodingGuard(store=agency_store) if coding_enabled else None
     executor = Executor(
         workspace=action_workspace,
         memory=memory,
@@ -1071,15 +1293,31 @@ def _build_core_runtime(
             charge=str(params.get("charge", "")),
             payload=params.get("payload"),
         ),
+        coding_guard=coding_guard,
     )
     executor.sandbox.apply_overrides(cfg.sandbox_overrides())
     executor.set_tools(cfg.tools_enabled())
     executor.set_autonomy_policy(cfg.autonomy_action_policy())
     governed_orchestrator = GoalOrchestrator(
-        store=GovernanceStore(memory),
+        store=governance_store,
         executor=executor,
         owner_id="local-owner",
     )
+    lifecycle = EngagementLifecycle(store=agency_store, orchestrator=governed_orchestrator)
+    initiative = InitiativeEngine(store=agency_store, enabled=agency_enabled)
+    communication = CommunicationSteward(
+        store=agency_store,
+        enabled=agency_enabled and bool(cfg.get("agency", "communication", "enabled", default=False)),
+    )
+    executive = ExecutiveController(
+        store=agency_store, lifecycle=lifecycle, orchestrator=governed_orchestrator, cortex=cortex,
+        verification=VerificationEngine(store=agency_store), communication=communication,
+        max_actions=int(cfg.get("agency", "max_actions_per_activation", default=6)),
+        max_model_rounds=int(cfg.get("agency", "max_model_rounds_per_activation", default=4)),
+        max_seconds=int(cfg.get("agency", "max_activation_seconds", default=300)),
+    ) if agency_enabled else None
+    deliberation_store = DeliberationStore(memory.db)
+    deliberation = DeliberationScheduler(store=deliberation_store, sensorium=sensorium)
     sleep_runner = SleepPipeline(memory=memory, loom=loom, creed=creed)
     core = VigilCore(
         demesne_root=root,
@@ -1095,6 +1333,9 @@ def _build_core_runtime(
         governed_orchestrator=governed_orchestrator,
         sleep_runner=sleep_runner,
         specialist_catalog_reply=specialist_catalog_reply,
+        deliberation_store=deliberation_store,
+        initiative_engine=initiative if agency_enabled else None,
+        executive_controller=executive,
     )
     executor.bind_sleep_request(core.request_sleep)
 
@@ -1121,6 +1362,8 @@ def _build_core_runtime(
         core=core,
         specialists=specialist_service,
         undercurrent=undercurrent,
+        deliberation=deliberation,
+        agency={"store": agency_store, "lifecycle": lifecycle, "initiative": initiative, "communication": communication, "executive": executive},
     )
 
 async def _run_core_runtime(
@@ -1131,16 +1374,25 @@ async def _run_core_runtime(
 ) -> None:
     """Run one core with its autonomous trigger in every long-lived surface."""
     undercurrent = runtime.undercurrent if runtime.cfg.autonomy_enabled else None
-    task = (
+    deliberation = runtime.deliberation if runtime.cfg.autonomy_enabled else None
+    tasks = [
         asyncio.create_task(undercurrent.run(), name="vigil_undercurrent")
+        for undercurrent in (undercurrent,)
         if undercurrent is not None
-        else None
-    )
+    ]
+    if deliberation is not None:
+        tasks.append(
+            asyncio.create_task(
+                deliberation.run(pause_when=runtime.core.is_paused),
+                name="vigil_deliberation",
+            )
+        )
     try:
         await runtime.core.run(ticks=ticks, stop_when=stop_when)
     finally:
-        if task is not None:
+        for task in tasks:
             task.cancel()
+        for task in tasks:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
 
@@ -1286,6 +1538,50 @@ class _ChatBridge:
         core = runtime.core
         changed = bool(core.pause() if paused else core.resume())
         return {"paused": bool(core.is_paused()), "changed": changed}
+
+    # --- durable engagements --------------------------------------------------
+    def _agency(self) -> dict[str, Any]:
+        runtime = self._runtime
+        agency = getattr(runtime, "agency", None) if runtime is not None else None
+        if not isinstance(agency, dict):
+            raise RuntimeError("engagement runtime is not available")
+        return agency
+
+    def engagement_report(self) -> str:
+        store = self._agency()["store"]
+        rows = store.engagements()
+        if not rows:
+            return "ENGAGEMENTS / none"
+        return "ENGAGEMENTS / " + " · ".join(
+            f"{item.id}[{item.status.value}] {item.title}" for item in rows[:12]
+        )
+
+    def engagement_control(self, engagement_id: str, action: str) -> dict[str, str]:
+        lifecycle = self._agency()["lifecycle"]
+        if action == "pause":
+            result = lifecycle.pause(engagement_id)
+        elif action == "resume":
+            result = lifecycle.resume(engagement_id)
+        elif action == "cancel":
+            result = lifecycle.abandon(engagement_id, "cancelled by CUI operator")
+        else:
+            raise ValueError("engagement action must be pause, resume, or cancel")
+        return {"id": result.id, "status": result.status.value}
+
+    def autonomy_report(self) -> str:
+        agency = self._agency()
+        store = agency["store"]
+        return (
+            "AUTONOMY / "
+            f"configured={bool(self._cfg.get('agency', 'enabled', default=False))} "
+            f"paused={store.autonomy_paused('local-owner')} "
+            f"active={len(store.recoverable_engagements())}"
+        )
+
+    def set_autonomy_paused(self, paused: bool) -> dict[str, bool]:
+        agency = self._agency()
+        agency["store"].governance.set_preference("local-owner", "agency_paused", paused, source="user")
+        return {"paused": agency["store"].autonomy_paused("local-owner")}
 
     # --- status bar -----------------------------------------------------------
     def status(self) -> dict[str, Any]:

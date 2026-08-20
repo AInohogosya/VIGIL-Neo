@@ -65,6 +65,8 @@ PALETTE_COMMANDS: list[tuple[str, str]] = [
  ("models", "model picker"),
  ("provider", "provider picker"),
  ("approvals", "show pending approvals"),
+ ("engagements", "show durable engagement state"),
+ ("autonomy", "show autonomous engagement activation state"),
  ("mode", "set permission mode (policy/auto/god)"),
  ("tools", "grant or deny VIGIL tool access"),
  ("web", "open the shared localhost dashboard"),
@@ -147,7 +149,8 @@ class HelpModal(ModalScreen):
             yield Static("escape  close / interrupt")
             yield Static("")
             yield Static("[b]slash commands[/b]")
-            yield Static("/help /status /models /provider /approvals")
+            yield Static("/help /status /models /provider /approvals /engagements")
+            yield Static("/engagement <pause|resume|cancel> <id> · /autonomy <status|pause|resume>")
             yield Static("/mode /tools /sidebar /clear /quit")
             yield Static("/web /theater /activity /settings")
 
@@ -576,6 +579,17 @@ class CuiApp(App):
             self.action_provider_picker()
         elif cmd == "/approvals":
             self.action_approvals()
+        elif cmd == "/engagements":
+            self.action_engagements()
+        elif cmd == "/engagement":
+            parts = text.split(maxsplit=2)
+            if len(parts) < 3:
+                self._append_to_chat({"kind": "system", "text": "usage: /engagement <pause|resume|cancel> <id>"})
+            else:
+                self._engagement_control(parts[1].lower(), parts[2])
+        elif cmd == "/autonomy":
+            parts = text.split(maxsplit=1)
+            self._autonomy_control(parts[1].lower() if len(parts) == 2 else "status")
         elif cmd == "/mode":
             self.action_mode()
         elif cmd == "/tools":
@@ -668,6 +682,39 @@ class CuiApp(App):
 
     def action_resume(self) -> None:
         self._set_paused(False)
+
+    def action_engagements(self) -> None:
+        self._surface_report("engagement_report", "ENGAGEMENTS are unavailable")
+
+    def _engagement_control(self, action: str, engagement_id: str) -> None:
+        runtime = self.runtime
+        control = getattr(runtime, "engagement_control", None) if runtime is not None else None
+        if not callable(control):
+            self._append_to_chat({"kind": "system", "text": "engagement control is unavailable"})
+            return
+        try:
+            result = control(engagement_id, action)
+            self._append_to_chat({"kind": "system", "text": f"engagement {result.get('id', engagement_id)} {result.get('status', action)}"})
+        except Exception as exc:  # noqa: BLE001
+            self._append_to_chat({"kind": "system", "text": f"engagement control failed: {exc}"})
+
+    def action_autonomy(self) -> None:
+        self._surface_report("autonomy_report", "AUTONOMY is unavailable")
+
+    def _autonomy_control(self, action: str) -> None:
+        runtime = self.runtime
+        if action == "status":
+            self.action_autonomy()
+            return
+        setter = getattr(runtime, "set_autonomy_paused", None) if runtime is not None else None
+        if action not in {"pause", "resume"} or not callable(setter):
+            self._append_to_chat({"kind": "system", "text": "usage: /autonomy <status|pause|resume>"})
+            return
+        try:
+            result = setter(action == "pause")
+            self._append_to_chat({"kind": "system", "text": f"autonomy {'paused' if result.get('paused') else 'resumed'}"})
+        except Exception as exc:  # noqa: BLE001
+            self._append_to_chat({"kind": "system", "text": f"autonomy control failed: {exc}"})
 
     def action_approvals(self) -> None:
         if self._approval_loader is None or self._approval_decider is None:

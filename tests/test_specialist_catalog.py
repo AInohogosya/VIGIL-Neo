@@ -106,6 +106,40 @@ def test_core_answers_catalog_request_before_cortex_on_cui_surface(tmp_path) -> 
     assert not runtime.core.bazaar.user_interrupt
 
 
+def test_core_answers_catalog_followup_from_thread_history(tmp_path) -> None:
+    cfg = Config()
+    cfg.data["demesne_root"] = str(tmp_path)
+    delivered: list[dict] = []
+
+    async def speak_sink(params: dict) -> str:
+        delivered.append(params)
+        return "catalog-receipt"
+
+    runtime = _build_core_runtime(cfg, dry=True, speak_sink=speak_sink)
+    context_key = "cui:local:catalog-followup"
+    initial = runtime.core.sensorium.normalize(
+        source="cui",
+        channel="cui",
+        context_key=context_key,
+        salience=0.95,
+        payload={"text": "サブエージェントは何個ある？"},
+    )
+    followup = runtime.core.sensorium.normalize(
+        source="cui",
+        channel="cui",
+        context_key=context_key,
+        salience=0.95,
+        payload={"text": "そんなはずがない"},
+    )
+
+    asyncio.run(runtime.core._consume_event(initial))
+    asyncio.run(runtime.core._consume_event(followup))
+
+    assert len(delivered) == 2
+    assert "登録済みの専門サブエージェントは5つです" in delivered[-1]["text"]
+    assert not runtime.core.bazaar.user_interrupt
+
+
 def test_core_runtime_owns_shared_specialist_service(tmp_path) -> None:
     cfg = Config()
     cfg.data["demesne_root"] = str(tmp_path)

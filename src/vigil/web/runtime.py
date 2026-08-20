@@ -1392,15 +1392,20 @@ class WebRuntime:
         shared_service = getattr(self._runtime, "specialists", None)
         if shared_service is not None:
             self._specialists = shared_service
-            return
+        else:
+            # Compatibility path for lightweight tests and legacy injected runtimes.
+            from vigil.specialists.service import SpecialistService
 
-        # Compatibility path for lightweight tests and legacy injected runtimes.
-        from vigil.specialists.service import SpecialistService
+            async def complete(prompt: str, purpose: str) -> str:
+                return await self._runtime.registry.complete(purpose, prompt)
 
-        async def complete(prompt: str, purpose: str) -> str:
-            return await self._runtime.registry.complete(purpose, prompt)
+            self._specialists = SpecialistService(memory=self._runtime.memory, complete=complete)
 
-        self._specialists = SpecialistService(memory=self._runtime.memory, complete=complete)
+        self._specialists.set_audit_observer(self._publish_specialist_audit)
+
+    def _publish_specialist_audit(self, audit: dict[str, Any]) -> None:
+        """Expose durable specialist lifecycle records to every connected dashboard."""
+        self.hub.emit({"type": "specialist", "audit": dict(audit)})
 
     def specialist_catalog(self) -> dict[str, Any]:
         """Return the versioned runtime catalog without invoking an LLM."""
@@ -1467,9 +1472,6 @@ class WebRuntime:
             result = self._run_on_core_loop(operation, timeout=90.0)
         else:
             result = asyncio.run(operation)
-        self.hub.emit(
-            {"type": "specialist.completed", "task_id": result.task_id, "domain": domain}
-        )
         return result.to_dict()
 
     def specialist_task_detail(
@@ -1501,9 +1503,6 @@ class WebRuntime:
             action_type=action_type,
             payload=payload,
         )
-        self.hub.emit(
-            {"type": "specialist.approval_requested", "approval_id": approval["approval_id"]}
-        )
         return approval
 
     def specialist_decide_approval(self, body: dict[str, Any]) -> bool:
@@ -1522,7 +1521,6 @@ class WebRuntime:
             approved=approved,
             reason=str(body.get("reason", "")),
         )
-        self.hub.emit({"type": "specialist.approval_decided", "approval_id": approval_id})
         return decided
 
     # --- chat -----------------------------------------------------------------
@@ -1623,6 +1621,60 @@ class WebRuntime:
             raise RuntimeError("VIGIL core is not running")
         changed = bool(core.pause() if paused else core.resume())
         return {"paused": bool(core.is_paused()), "changed": changed}
+
+    # --- durable engagements --------------------------------------------------
+    def _agency(self) -> dict[str, Any]:
+        runtime = self._runtime
+        agency = getattr(runtime, "agency", None) if runtime is not None else None
+        if not isinstance(agency, dict):
+            raise RuntimeError("engagement runtime is not available")
+        return agency
+
+    def engagement_list(self) -> list[dict[str, Any]]:
+        store = self._agency()["store"]
+        wakes = store.active_wake_conditions()
+        return [
+            {
+                "id": item.id, "status": item.status.value, "title": item.title,
+                "goal_session_id": item.goal_session_id, "active_step_id": item.active_step_id,
+                "updated_at": item.updated_at,
+                "next_wake_conditions": [wake.type for wake in wakes if wake.engagement_id == item.id],
+                "budget": store.budget_status(item.id),
+            }
+            for item in store.engagements()
+        ]
+
+    def engagement_show(self, engagement_id: str) -> dict[str, Any]:
+        return self._agency()["store"].trace(engagement_id)
+
+    def engagement_control(self, engagement_id: str, action: str, *, reason: str = "") -> dict[str, Any]:
+        lifecycle = self._agency()["lifecycle"]
+        if action == "pause":
+            result = lifecycle.pause(engagement_id)
+        elif action == "resume":
+            result = lifecycle.resume(engagement_id)
+        elif action == "cancel":
+            result = lifecycle.abandon(engagement_id, reason or "cancelled by dashboard operator")
+        else:
+            raise ValueError("engagement action must be pause, resume, or cancel")
+        self._hub.emit({"type": "engagement.updated", "engagement_id": result.id, "status": result.status.value})
+        return {"id": result.id, "status": result.status.value}
+
+    def autonomy_status(self) -> dict[str, Any]:
+        agency = self._agency()
+        store = agency["store"]
+        return {
+            "configured": bool(self._cfg.get("agency", "enabled", default=False)),
+            "paused": store.autonomy_paused("local-owner"),
+            "active_engagements": len(store.recoverable_engagements()),
+        }
+
+    def set_autonomy_paused(self, paused: bool) -> dict[str, Any]:
+        agency = self._agency()
+        agency["store"].governance.set_preference("local-owner", "agency_paused", paused, source="user")
+        status = self.autonomy_status()
+        self._hub.emit({"type": "autonomy.updated", **status})
+        return status
 
     # --- status ---------------------------------------------------------------
     def clear_activity_history(self) -> None:

@@ -126,7 +126,10 @@ class VigilCore:
         governed_orchestrator: Any | None = None,
         clock: Clock | None = None,
         sleep_runner: Any | None = None,
-        specialist_catalog_reply: Callable[[str], str | None] | None = None,
+        specialist_catalog_reply: Callable[[str, list[dict[str, Any]]], str | None] | None = None,
+        deliberation_store: Any | None = None,
+        initiative_engine: Any | None = None,
+        executive_controller: Any | None = None,
     ) -> None:
         self.demesne_root = Path(demesne_root)
         self.memory = memory
@@ -149,6 +152,14 @@ class VigilCore:
         # responder handles those facts before the Cortex can fabricate an
         # identity, on every input surface that reaches the core.
         self._specialist_catalog_reply = specialist_catalog_reply
+        # The store only governs durable, user-created deliberation sessions.
+        # It does not expose a model's private reasoning to any surface.
+        self.deliberation_store = deliberation_store
+        # The agency layer is optional during migration.  When present, it
+        # contributes auditable attention candidates but never bypasses Bazaar,
+        # GoalOrchestrator, PolicyEngine, or Executor.
+        self.initiative_engine = initiative_engine
+        self.executive_controller = executive_controller
         self.state = State()
         self.state_path = self.demesne_root / "hearth" / "state.json"
         self.context_path = context_path(self.demesne_root)
@@ -170,6 +181,12 @@ class VigilCore:
             self._pause_requested.clear()
         self.restore_state()
         self.restore_context()
+        if self.executive_controller is not None:
+            recovered = self.executive_controller.lifecycle.recover_after_restart()
+            self.loom.append(
+                "event", "engagement recovery completed", context_key=DEFAULT_CONTEXT,
+                recovered_engagements=len(recovered),
+            )
         self.loom.append("event", "core started", context_key=DEFAULT_CONTEXT, phase="start")
 
     async def stop(self) -> None:
@@ -407,6 +424,21 @@ class VigilCore:
         for event in events:
             await self._consume_event(event)
 
+        if self.initiative_engine is not None:
+            self.initiative_engine.run_once()
+            if self.executive_controller is not None:
+                await self.executive_controller.deliver_due_communications()
+            for proposal, score in self.initiative_engine.ranked_open_proposals()[:5]:
+                self.candidates.append(
+                    Focus(
+                        focus_id=f"initiative:{proposal.id}", title=proposal.reason[:160],
+                        salience=max(0.0, min(1.0, proposal.salience)), drive_alignment=0.75,
+                        urgency=max(0.0, min(1.0, proposal.urgency)),
+                        cost=max(0.0, min(1.0, proposal.estimated_cost)), source="initiative",
+                        payload={"initiative_proposal_id": proposal.id, "attention_score": score},
+                    )
+                )
+
         self.vitals.integrate(dt)
         self.vitals.fatigue_drift(dt)
         pressure = self.vitals.compute_sleep_pressure(
@@ -488,6 +520,13 @@ class VigilCore:
                 context_key=event.context_key,
                 salience=event.salience,
             )
+            if self.initiative_engine is not None:
+                self.initiative_engine.observe(
+                    event_type="user_reply", payload={"context_key": event.context_key},
+                )
+                controller = self.executive_controller
+                if controller is not None and controller.communication is not None:
+                    controller.communication.cancel_on_user_reply(event.context_key)
             if _user_requested_silence(text):
                 if self.governed_orchestrator is not None:
                     self.governed_orchestrator.store.set_preference(
@@ -503,7 +542,10 @@ class VigilCore:
                 )
                 return
             catalog_reply = (
-                self._specialist_catalog_reply(text)
+                self._specialist_catalog_reply(
+                    text,
+                    self._conversation_transcript(event.context_key),
+                )
                 if self._specialist_catalog_reply is not None
                 else None
             )
@@ -537,6 +579,32 @@ class VigilCore:
             self.bazaar.interrupt(focus)
             if event.salience >= OBSESSION_THRESHOLD:
                 self._enter_obsession(focus)
+            return
+        if event.source == "deliberation":
+            payload = event.payload if isinstance(event.payload, dict) else {}
+            session_id = str(payload.get("deliberation_session_id") or payload.get("session_id") or "")
+            title = str(payload.get("title") or "継続検討")
+            if not session_id:
+                log.warning("deliberation event %s has no session id", event.event_id)
+                return
+            self.loom.append(
+                "event",
+                f"deliberation scheduled: {title}",
+                context_key=event.context_key,
+                deliberation_session_id=session_id,
+            )
+            self.candidates.append(
+                Focus(
+                    focus_id=event.event_id,
+                    title=title[:160],
+                    salience=max(event.salience, 0.5),
+                    drive_alignment=0.7,
+                    urgency=0.45,
+                    cost=0.25,
+                    source="deliberation",
+                    payload={**payload, "context_key": event.context_key},
+                )
+            )
             return
         if event.source == "undercurrent":
             urge = Urge(
@@ -681,6 +749,15 @@ class VigilCore:
         if self.is_paused():
             self._requeue_focus(focus)
             return
+        if focus.source == "initiative" and self.executive_controller is not None:
+            proposal_id = str((focus.payload or {}).get("initiative_proposal_id", ""))
+            if proposal_id:
+                result = await self.executive_controller.activate(proposal_id)
+                self.loom.append(
+                    "event", "initiative activation completed", context_key=DEFAULT_CONTEXT,
+                    initiative_proposal_id=proposal_id, result=str(result)[:1000],
+                )
+            return
         prompt = self._compose_prompt(focus)
         autonomous = focus.source != "user"
         ctx = self._thread_context_key(focus)
@@ -766,6 +843,19 @@ class VigilCore:
             if act.type == "speak":
                 # Never allow model output to select a different conversation.
                 act.params["context_key"] = ctx
+                session_id = str((focus.payload or {}).get("deliberation_session_id") or "")
+                if session_id and self.deliberation_store is not None:
+                    try:
+                        if not self.deliberation_store.may_notify(session_id):
+                            self.loom.append(
+                                "event",
+                                "deliberation update suppressed by notification interval",
+                                context_key=ctx,
+                                deliberation_session_id=session_id,
+                            )
+                            continue
+                    except Exception:  # noqa: BLE001 - a persistence problem must not crash the core
+                        log.exception("could not evaluate deliberation notification policy")
             if act.type == "speak" and last_tool_result is not None:
                 act.params = self._resolve_tool_result(act.params, last_tool_result)
             try:
@@ -803,6 +893,12 @@ class VigilCore:
                 self.loom.append("act", f"failure: {receipt.error[:180]}", context_key=ctx)
             if act.type == "speak" and receipt.ok:
                 speak_succeeded = True
+                session_id = str((focus.payload or {}).get("deliberation_session_id") or "")
+                if session_id and self.deliberation_store is not None:
+                    try:
+                        self.deliberation_store.record_update(session_id, str(act.params.get("text", "")))
+                    except Exception:  # noqa: BLE001 - delivery remains successful if journaling is unavailable
+                        log.exception("could not persist deliberation update")
             if act.type != "speak":
                 last_tool_result = self._tool_result_from_receipt(receipt)
         if acts:

@@ -47,6 +47,9 @@ def test_web_runtime_runs_specialist_with_bound_registry(tmp_path) -> None:
     assert result["output"]["proposal"]["pricing_draft"]["total"] == 135000
     snapshot = runtime.specialist_snapshot({"actor_id": "seller", "tenant_id": "local", "roles": ["sales_rep"]})
     assert snapshot["tasks"][0]["task_id"] == result["task_id"]
+    specialist_events = [event for event in runtime.hub.snapshot()["history"] if event["type"] == "specialist"]
+    assert [event["audit"]["event_type"] for event in specialist_events] == ["task.started", "task.completed"]
+    assert all(event["audit"]["task_id"] == result["task_id"] for event in specialist_events)
 
 
 def test_specialist_routes_and_assets_are_registered() -> None:
@@ -61,6 +64,9 @@ def test_specialist_routes_and_assets_are_registered() -> None:
     assert 'path == "/api/specialists/approvals"' in server
     assert "/specialists.css" in index
     assert "/specialists.js" in index
+    app = Path("src/vigil/web/static/app.js").read_text(encoding="utf-8")
+    assert 'case "specialist"' in app
+    assert 'fetch("/api/specialists")' in app
 
 
 def test_web_chat_answers_specialist_inventory_without_cortex(tmp_path) -> None:

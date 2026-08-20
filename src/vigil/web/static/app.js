@@ -452,6 +452,7 @@ function switchView(view) {
 /* ------------------------------------------------------- SSE stream */
 /* ------------------------------------------------------- SSE stream */
 const seenActivityEventIds = new Set();
+const seenSpecialistAuditIds = new Set();
 let incomingEventAt = null;
 let es = null;
 let sseSessionRefreshTimer = null;
@@ -520,6 +521,7 @@ function handleEvent(ev) {
     case "snapshot": {
       state.hub = ev.snapshot;
       restoreTheater(ev.snapshot);
+      loadSpecialistAudit();
       break;
     }
     case "phase": {
@@ -622,7 +624,64 @@ function handleEvent(ev) {
       pushActivity("sleep", "sleep", msg, false, ctx);
       break;
     }
+    case "specialist": {
+      ingestSpecialistAudit(ev.audit);
+      break;
+    }
   }
+}
+
+function specialistAuditSummary(audit) {
+  const detail = audit && typeof audit.detail_json === "object" && audit.detail_json ? audit.detail_json : {};
+  const domain = String(audit?.domain || "specialist");
+  const taskType = String(detail.task_type || "task");
+  const japanese = state.lang === "ja";
+  const labels = {
+    "task.started": japanese ? `${domain} 専門サブエージェントが ${taskType} を開始` : `${domain} specialist started ${taskType}`,
+    "task.completed": japanese ? `${domain} 専門サブエージェントが ${taskType} を完了` : `${domain} specialist completed ${taskType}`,
+    "task.failed": japanese ? `${domain} 専門サブエージェントが ${taskType} に失敗` : `${domain} specialist failed ${taskType}`,
+    "task.rejected": japanese ? `${domain} 専門サブエージェントのタスクを拒否` : `${domain} specialist task rejected`,
+    "approval.requested": japanese ? `${domain} 専門サブエージェントが承認を依頼` : `${domain} specialist requested approval`,
+    "approval.decided": japanese ? `${domain} 専門サブエージェントの承認を決定` : `${domain} specialist approval decided`,
+  };
+  const context = [
+    `${japanese ? "領域" : "Domain"}: ${domain}`,
+    detail.task_type ? `${japanese ? "タスク" : "Task"}: ${taskType}` : "",
+    detail.review_required === true ? (japanese ? "レビューが必要です" : "Review required") : "",
+    detail.action_type ? `${japanese ? "操作" : "Action"}: ${detail.action_type}` : "",
+    detail.error ? `${japanese ? "エラー" : "Error"}: ${detail.error}` : "",
+  ].filter(Boolean).join(" · ");
+  return { message: labels[String(audit?.event_type || "")] || (japanese ? "専門サブエージェントのイベントを記録" : "Specialist event recorded"), context, domain, taskType };
+}
+
+function ingestSpecialistAudit(audit) {
+  if (!audit || typeof audit !== "object") return;
+  const id = String(audit.event_id || "");
+  if (!id || seenSpecialistAuditIds.has(id)) return;
+  seenSpecialistAuditIds.add(id);
+  if (seenSpecialistAuditIds.size > 1000) seenSpecialistAuditIds.clear();
+  const summary = specialistAuditSummary(audit);
+  const eventType = String(audit.event_type || "");
+  const failed = ["failure", "denied"].includes(String(audit.outcome || "")) || eventType === "task.failed" || eventType === "task.rejected";
+  const status = eventType === "task.started" ? "running" : (failed ? "error" : "success");
+  pushActivity("specialist", "specialist", summary.message, failed, summary.context, {
+    at: audit.occurred_at || now(),
+    status,
+    source: "specialist",
+    specialistDomain: summary.domain,
+    specialistTaskType: summary.taskType,
+    specialistEventType: eventType,
+    error: failed ? String((audit.detail_json || {}).error || "") : "",
+  });
+}
+
+async function loadSpecialistAudit() {
+  try {
+    const response = await fetch("/api/specialists");
+    if (!response.ok) return;
+    const snapshot = await response.json();
+    (snapshot.audit || []).slice().reverse().forEach(ingestSpecialistAudit);
+  } catch { /* specialist service may not be ready yet */ }
 }
 
 /* ---------------------------------------------------------- theater */
@@ -1426,12 +1485,14 @@ function activityStatusLabel(status) {
   return activityT(`activity_status_${status}`);
 }
 function activityTypeLabel(row) {
+  if (row.type === "specialist") return state.lang === "ja" ? "専門エージェント" : "Specialist";
   return activityT(`activity_type_${{ channel: "channel", speak: "speak", llm: "llm", act: "act", phase: "phase", tick: "tick", sleep: "sleep" }[row.type] || "system"}`);
 }
 function activitySource(row) {
   if (row.type === "llm") return [row.provider, row.model].filter(Boolean).join(" / ") || activityT("activity_model_service");
   if (["channel", "speak"].includes(row.type)) return row.channel || activityT("activity_message_channel");
   if (row.type === "act") return row.actionType || activityT("activity_runtime_action");
+  if (row.type === "specialist") return ["specialist", row.specialistDomain].filter(Boolean).join(" / ");
   if (row.type === "phase") return row.phase || activityT("activity_runtime");
   return activityT("activity_runtime");
 }
@@ -1443,7 +1504,8 @@ function activityPresentation(row) {
     if (row.type === "act") return { title: activityT("activity_error_action_title"), detail: activityT("activity_error_action_detail", { source, exit: row.exitCode !== undefined && row.exitCode !== null ? ` (${row.exitCode})` : "" }) };
     return { title: activityT("activity_error_generic_title"), detail: activityT("activity_error_generic_detail") };
   }
-  if (status === "running") return { title: activityT("activity_running_title"), detail: activityT("activity_running_detail", { source, purpose: row.purpose || activityT("activity_model_service") }) };
+  if (status === "running") return { title: row.type === "specialist" ? row.msg : activityT("activity_running_title"), detail: row.type === "specialist" ? (row.ctx || activityT("activity_event_detail")) : activityT("activity_running_detail", { source, purpose: row.purpose || activityT("activity_model_service") }) };
+  if (row.type === "specialist") return { title: row.msg || activityT("activity_event_recorded"), detail: row.ctx || activityT("activity_event_detail") };
   if (row.type === "llm") return { title: activityT("activity_llm_success_title"), detail: activityT("activity_llm_success_detail", { source, purpose: row.purpose || activityT("activity_model_service"), duration: row.durationMs ? ` ${fmtDur(row.durationMs)}` : "" }) };
   if (row.type === "act") return { title: activityT("activity_action_success_title"), detail: activityT("activity_action_success_detail", { source, duration: row.durationMs ? ` ${fmtDur(row.durationMs)}` : "" }) };
   if (row.type === "channel") return { title: activityT("activity_channel_title", { source }), detail: row.messageText ? activityT("activity_channel_detail") : activityT("activity_channel_no_text") };

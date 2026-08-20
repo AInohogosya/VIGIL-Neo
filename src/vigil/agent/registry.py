@@ -77,6 +77,8 @@ def builtin_manifest_for_act(act_type: str) -> CapabilityManifest:
         "draft_letter": Effect.MESSAGE,
         "shell": Effect.WRITE,
         "edit": Effect.WRITE,
+        "coding_edit": Effect.WRITE,
+        "coding_test": Effect.WRITE,
         "git": Effect.WRITE,
         "spawn_deed": Effect.WRITE,
         "spawn_savant": Effect.WRITE,
@@ -86,6 +88,8 @@ def builtin_manifest_for_act(act_type: str) -> CapabilityManifest:
     execution_by_act = {
         "shell": ExecutionClass.SANDBOX,
         "edit": ExecutionClass.SANDBOX,
+        "coding_edit": ExecutionClass.SANDBOX,
+        "coding_test": ExecutionClass.SANDBOX,
         "spawn_savant": ExecutionClass.SANDBOX,
         "read": ExecutionClass.INLINE,
         "remember": ExecutionClass.INLINE,
@@ -123,7 +127,7 @@ def builtin_manifest_for_act(act_type: str) -> CapabilityManifest:
 
 def register_builtin_capabilities(registry: CapabilityRegistry) -> None:
     for act_type in (
-        "read", "remember", "schedule", "sleep", "speak", "draft_letter", "shell", "edit", "git",
+        "read", "remember", "schedule", "sleep", "speak", "draft_letter", "shell", "edit", "coding_edit", "coding_test", "git",
         "spawn_deed", "spawn_savant", "delegate_specialist", "kill",
     ):
         registry.register(builtin_manifest_for_act(act_type))

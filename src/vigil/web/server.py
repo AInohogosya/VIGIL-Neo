@@ -117,7 +117,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
     return parse_qs(urlparse(self.path).query).get("token", [""])[0]
 
   def _dashboard_authorized(self) -> bool:
-    supplied = self.headers.get("X-VIGIL-Token", "") or self._cookie_capability() or self._query_capability()
+    # A fresh owner URL must supersede a stale dashboard cookie after restart.
+    # Header auth remains first for API calls made by the loaded dashboard.
+    supplied = self.headers.get("X-VIGIL-Token", "") or self._query_capability() or self._cookie_capability()
     return self._capability_matches(supplied)
 
   def _dashboard_actor(self) -> dict[str, Any]:
@@ -148,6 +150,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._send_background()
       if path == "/api/status":
         return self._json(self.server.runtime.status())
+      if path == "/api/engagements":
+        return self._json({"engagements": self.server.runtime.engagement_list()})
+      if path == "/api/autonomy":
+        return self._json(self.server.runtime.autonomy_status())
       if path == "/api/stream":
         return self._stream()
       if path == "/api/hub":
@@ -187,6 +193,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
         actor = {"actor_id": "local-operator", "roles": ["operator"], "tenant_id": "local"}
         return self._json(self.server.runtime.specialist_snapshot(actor, domain=domain))
       parts = path.split("/")
+      if len(parts) == 4 and parts[1:3] == ["api", "engagements"]:
+        try:
+          return self._json(self.server.runtime.engagement_show(unquote(parts[3])))
+        except KeyError:
+          return self._json({"error": "engagement not found"}, status=404)
       if len(parts) == 5 and parts[1:4] == ["api", "specialists", "tasks"]:
         actor = {"actor_id": "local-operator", "roles": ["operator"], "tenant_id": "local"}
         task = self.server.runtime.specialist_task_detail(unquote(parts[4]), actor)
@@ -274,6 +285,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.server.runtime.hub.emit({"type": "activity.clear"})
         self.server.runtime.hub.emit({"type": "state.sync"})
         return self._json({"ok": True})
+      if path == "/api/engagements/control":
+        try:
+          engagement_id = str(body.get("engagement_id", "")).strip()
+          action = str(body.get("action", "")).strip()
+          if not engagement_id:
+            return self._json({"error": "engagement_id is required"}, status=400)
+          return self._json({"ok": True, **self.server.runtime.engagement_control(engagement_id, action, reason=str(body.get("reason", "")))})
+        except KeyError:
+          return self._json({"error": "engagement not found"}, status=404)
+        except ValueError as exc:
+          return self._json({"error": str(exc)}, status=400)
+      if path == "/api/autonomy":
+        paused = body.get("paused")
+        if not isinstance(paused, bool):
+          return self._json({"error": "paused must be a JSON boolean"}, status=400)
+        return self._json({"ok": True, **self.server.runtime.set_autonomy_paused(paused)})
       if path == "/api/pause":
         try:
           paused = body.get("paused")

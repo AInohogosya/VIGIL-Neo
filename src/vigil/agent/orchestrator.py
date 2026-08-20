@@ -157,6 +157,9 @@ class GoalOrchestrator:
         requested_by: str,
         expires_in_seconds: int = 300,
         approval_id: str | None = None,
+        engagement_id: str | None = None,
+        initiative_proposal_id: str | None = None,
+        wake_condition_id: str | None = None,
     ) -> ActionIntent:
         """Turn a legacy Act into a planned, durable Action Intent."""
         goal = self._goal_for_preparation(goal_id)
@@ -187,9 +190,20 @@ class GoalOrchestrator:
             expires_at=expires_at,
             data_class=DataClass.PRIVATE,
             approval_id=approval_id,
+            engagement_id=engagement_id,
+            initiative_proposal_id=initiative_proposal_id,
+            wake_condition_id=wake_condition_id,
         )
         saved = self.store.create_intent(intent)
-        self._event(goal, "intent.created", {"intent_id": saved.id, "effect": saved.effect.value})
+        self._event(
+            goal,
+            "intent.created",
+            {
+                "intent_id": saved.id, "effect": saved.effect.value,
+                "engagement_id": engagement_id, "initiative_proposal_id": initiative_proposal_id,
+                "wake_condition_id": wake_condition_id,
+            },
+        )
         return saved
 
     # --- authorize / execute / verify --------------------------------------
@@ -201,9 +215,14 @@ class GoalOrchestrator:
         requested_by: str,
         autonomous: bool,
         approval_id: str | None = None,
+        engagement_id: str | None = None,
+        initiative_proposal_id: str | None = None,
+        wake_condition_id: str | None = None,
     ) -> GovernedExecution:
         intent = self.prepare_act(
-            goal_id=goal_id, act=act, requested_by=requested_by, approval_id=approval_id
+            goal_id=goal_id, act=act, requested_by=requested_by, approval_id=approval_id,
+            engagement_id=engagement_id, initiative_proposal_id=initiative_proposal_id,
+            wake_condition_id=wake_condition_id,
         )
         decision = self.policy.decide(intent)
         goal = self._require_goal(goal_id)
@@ -373,8 +392,10 @@ class GoalOrchestrator:
             return ResourceRef(kind="message", locator=f"context:{str(act.params.get('context_key', 'default'))}")
         if act.type == "draft_letter":
             return ResourceRef(kind="message", locator=f"context:{str(act.params.get('context_key', 'default'))}")
-        if act.type in {"read", "edit"}:
+        if act.type in {"read", "edit", "coding_edit"}:
             return ResourceRef(kind="file", locator=str(act.params.get("path", "workspace:unknown")))
+        if act.type == "coding_test":
+            return ResourceRef(kind="configured_command", locator=f"coding:{str(act.params.get('command_name', 'unknown'))}")
         if act.type == "git":
             return ResourceRef(kind="repository", locator=str(act.params.get("repo", "workspace:repository")))
         if act.type == "shell":

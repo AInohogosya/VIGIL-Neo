@@ -268,6 +268,9 @@ CREATE TABLE IF NOT EXISTS governance_intents (
     data_class TEXT NOT NULL,
     approval_id TEXT,
     created_at TEXT NOT NULL,
+    engagement_id TEXT REFERENCES governance_engagements(id) ON DELETE SET NULL,
+    initiative_proposal_id TEXT REFERENCES governance_initiative_proposals(id) ON DELETE SET NULL,
+    wake_condition_id TEXT REFERENCES governance_wake_conditions(id) ON DELETE SET NULL,
     status TEXT NOT NULL DEFAULT 'created'
 );
 CREATE INDEX IF NOT EXISTS governance_intents_goal_idx ON governance_intents(goal_session_id, created_at);
@@ -413,6 +416,194 @@ CREATE TABLE IF NOT EXISTS governance_preferences (
     updated_at TEXT NOT NULL,
     PRIMARY KEY (owner_id, key)
 );
+
+-- Human-cadence agency.  These tables store explicit operational state only:
+-- engagements, evidence, bounded plans, wake conditions and user-owned
+-- contracts.  They introduce no automatic grants or policy bypasses.
+CREATE TABLE IF NOT EXISTS governance_engagements (
+    id TEXT PRIMARY KEY,
+    goal_session_id TEXT NOT NULL REFERENCES governance_goals(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    desired_outcome TEXT NOT NULL,
+    completion_criteria TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    authorized_scope TEXT NOT NULL,
+    budget TEXT NOT NULL,
+    status TEXT NOT NULL,
+    plan_revision INTEGER NOT NULL DEFAULT 0,
+    active_step_id TEXT,
+    unresolved_questions TEXT NOT NULL DEFAULT '[]',
+    dependencies TEXT NOT NULL DEFAULT '[]',
+    communication_mode TEXT NOT NULL DEFAULT 'responses_only',
+    last_meaningful_progress_at TEXT NOT NULL,
+    final_disposition TEXT NOT NULL DEFAULT '',
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS governance_engagements_status_idx
+    ON governance_engagements(status, updated_at);
+CREATE INDEX IF NOT EXISTS governance_engagements_goal_idx
+    ON governance_engagements(goal_session_id);
+
+CREATE TABLE IF NOT EXISTS governance_engagement_steps (
+    id TEXT PRIMARY KEY,
+    engagement_id TEXT NOT NULL REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    ordinal INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL,
+    result_evidence_ids TEXT NOT NULL DEFAULT '[]',
+    result_summary TEXT NOT NULL DEFAULT '',
+    idempotency_key TEXT NOT NULL DEFAULT '',
+    started_at TEXT,
+    completed_at TEXT,
+    UNIQUE(engagement_id, revision, ordinal)
+);
+CREATE INDEX IF NOT EXISTS governance_engagement_steps_state_idx
+    ON governance_engagement_steps(engagement_id, revision, status, ordinal);
+
+CREATE TABLE IF NOT EXISTS governance_engagement_observations (
+    id TEXT PRIMARY KEY,
+    engagement_id TEXT NOT NULL REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    claim TEXT NOT NULL,
+    evidence_ids TEXT NOT NULL,
+    confidence TEXT NOT NULL,
+    observed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS governance_engagement_observations_idx
+    ON governance_engagement_observations(engagement_id, observed_at);
+
+CREATE TABLE IF NOT EXISTS governance_wake_conditions (
+    id TEXT PRIMARY KEY,
+    engagement_id TEXT NOT NULL REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL,
+    not_before TEXT,
+    dedup_key TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    satisfied_at TEXT
+);
+CREATE INDEX IF NOT EXISTS governance_wake_conditions_ready_idx
+    ON governance_wake_conditions(status, not_before, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS governance_wake_conditions_dedup_idx
+    ON governance_wake_conditions(engagement_id, dedup_key)
+    WHERE dedup_key <> '' AND status = 'active';
+
+CREATE TABLE IF NOT EXISTS governance_initiative_proposals (
+    id TEXT PRIMARY KEY,
+    reason TEXT NOT NULL,
+    source TEXT NOT NULL,
+    engagement_id TEXT NOT NULL REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    salience REAL NOT NULL,
+    urgency REAL NOT NULL,
+    estimated_cost REAL NOT NULL,
+    recommended_mode TEXT NOT NULL,
+    evidence_ids TEXT NOT NULL,
+    wake_condition_id TEXT REFERENCES governance_wake_conditions(id) ON DELETE SET NULL,
+    status TEXT NOT NULL,
+    expires_at TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS governance_initiatives_open_idx
+    ON governance_initiative_proposals(status, urgency DESC, salience DESC, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS governance_initiatives_dedup_idx
+    ON governance_initiative_proposals(engagement_id, source, COALESCE(wake_condition_id, ''))
+    WHERE status = 'open';
+
+CREATE TABLE IF NOT EXISTS governance_attention_leases (
+    engagement_id TEXT PRIMARY KEY REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    holder_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    expires_at TEXT NOT NULL,
+    acquired_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS governance_attention_leases_expiry_idx
+    ON governance_attention_leases(expires_at);
+
+CREATE TABLE IF NOT EXISTS governance_resource_budgets (
+    engagement_id TEXT NOT NULL REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    limit_value REAL NOT NULL,
+    consumed_value REAL NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (engagement_id, kind)
+);
+
+CREATE TABLE IF NOT EXISTS governance_verification_evaluations (
+    id TEXT PRIMARY KEY,
+    engagement_id TEXT NOT NULL REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    claim TEXT NOT NULL,
+    status TEXT NOT NULL,
+    checks TEXT NOT NULL,
+    evidence_ids TEXT NOT NULL,
+    remaining_uncertainty TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS governance_verification_engagement_idx
+    ON governance_verification_evaluations(engagement_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS governance_communication_contracts (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    recipient_scope TEXT NOT NULL,
+    initiative TEXT NOT NULL,
+    quiet_hours_start TEXT NOT NULL,
+    quiet_hours_end TEXT NOT NULL,
+    timezone TEXT NOT NULL,
+    minimum_update_interval_minutes INTEGER NOT NULL,
+    follow_up_limit INTEGER NOT NULL,
+    urgent_bypass INTEGER NOT NULL DEFAULT 0,
+    allowed_content TEXT NOT NULL,
+    requires_approval TEXT NOT NULL DEFAULT '[]',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS governance_communication_contracts_owner_idx
+    ON governance_communication_contracts(owner_id, enabled, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS governance_communication_obligations (
+    id TEXT PRIMARY KEY,
+    engagement_id TEXT NOT NULL REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    contract_id TEXT NOT NULL REFERENCES governance_communication_contracts(id) ON DELETE RESTRICT,
+    communication_class TEXT NOT NULL,
+    context_key TEXT NOT NULL,
+    content_digest TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    initiative_proposal_id TEXT REFERENCES governance_initiative_proposals(id) ON DELETE SET NULL,
+    due_at TEXT,
+    follow_up_of TEXT,
+    follow_up_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL,
+    delivery_idempotency_key TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    sent_at TEXT
+);
+CREATE INDEX IF NOT EXISTS governance_communication_obligations_idx
+    ON governance_communication_obligations(engagement_id, status, due_at);
+
+CREATE TABLE IF NOT EXISTS governance_coding_manifests (
+    id TEXT PRIMARY KEY,
+    engagement_id TEXT NOT NULL REFERENCES governance_engagements(id) ON DELETE CASCADE,
+    workspace_root TEXT NOT NULL,
+    repository_identity TEXT NOT NULL,
+    branch TEXT NOT NULL,
+    permitted_paths TEXT NOT NULL,
+    prohibited_paths TEXT NOT NULL DEFAULT '[]',
+    commands TEXT NOT NULL DEFAULT '{}',
+    allow_commits INTEGER NOT NULL DEFAULT 0,
+    allow_dependency_changes INTEGER NOT NULL DEFAULT 0,
+    max_changed_files INTEGER NOT NULL,
+    max_diff_lines INTEGER NOT NULL,
+    allow_network INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS governance_coding_manifests_engagement_idx
+    ON governance_coding_manifests(engagement_id, created_at DESC);
 """
 
 
@@ -450,6 +641,25 @@ class SqliteStore:
                     "ALTER TABLE receipts "
                     "ADD COLUMN status TEXT NOT NULL DEFAULT 'completed'"
                 )
+            intent_columns = {
+                str(row["name"])
+                for row in conn.execute("PRAGMA table_info(governance_intents)").fetchall()
+            }
+            for column, ddl in (
+                ("engagement_id", "TEXT"),
+                ("initiative_proposal_id", "TEXT"),
+                ("wake_condition_id", "TEXT"),
+            ):
+                if column not in intent_columns:
+                    conn.execute(f"ALTER TABLE governance_intents ADD COLUMN {column} {ddl}")
+            obligation_columns = {
+                str(row["name"])
+                for row in conn.execute("PRAGMA table_info(governance_communication_obligations)").fetchall()
+            }
+            if "content" not in obligation_columns:
+                conn.execute("ALTER TABLE governance_communication_obligations ADD COLUMN content TEXT NOT NULL DEFAULT ''")
+            if "initiative_proposal_id" not in obligation_columns:
+                conn.execute("ALTER TABLE governance_communication_obligations ADD COLUMN initiative_proposal_id TEXT")
 
     def _executescript(self, script: str) -> None:
         with self._lock:
