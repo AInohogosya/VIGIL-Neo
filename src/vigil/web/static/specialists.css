@@ -1,0 +1,54 @@
+.specialists-console {
+  margin: 1.4rem 0 2.2rem;
+  padding: clamp(1rem, 2vw, 1.8rem);
+  border: 1px solid color-mix(in srgb, var(--line, #31394d) 88%, #72d7ff);
+  border-radius: 18px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--panel, #101827) 94%, #244667), var(--panel, #101827));
+  box-shadow: 0 16px 45px rgba(0, 0, 0, .16);
+}
+.specialists-header { display: flex; gap: 1rem; align-items: flex-start; justify-content: space-between; margin-bottom: 1rem; }
+.specialists-header h2 { margin: .15rem 0 .35rem; font-size: clamp(1.35rem, 2.4vw, 2rem); }
+.specialists-header p { margin: 0; max-width: 65ch; opacity: .78; }
+.specialist-enabled, .specialist-pill { display: inline-flex; align-items: center; width: max-content; padding: .3rem .58rem; border-radius: 99px; font-size: .76rem; border: 1px solid rgba(113, 219, 255, .38); background: rgba(60, 182, 239, .12); color: #a7eaff; white-space: nowrap; }
+.specialists-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(280px, .85fr); gap: 1rem; }
+.specialist-panel, .specialist-result { border: 1px solid var(--line, #31394d); border-radius: 14px; padding: 1rem; background: color-mix(in srgb, var(--panel, #101827) 92%, #020610); }
+.specialist-panel h3, .specialist-result h3 { margin: 0 0 .45rem; }
+.specialist-boundary { margin: 0 0 1rem; padding: .65rem .75rem; border-left: 3px solid #71d9ff; background: rgba(66, 184, 230, .08); color: #c0eafd; font-size: .87rem; line-height: 1.45; }
+.specialist-form-grid, .specialist-medical { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; margin-bottom: .7rem; }
+.specialist-form-grid label, .specialist-medical label, .specialist-panel > label, .specialist-result details label { display: grid; gap: .32rem; font-size: .78rem; color: var(--muted, #9caac7); }
+.specialist-span { grid-column: span 2; }
+.specialists-console input, .specialists-console select, .specialists-console textarea { box-sizing: border-box; width: 100%; padding: .58rem .65rem; color: inherit; border: 1px solid var(--line, #31394d); border-radius: 8px; background: rgba(3, 10, 21, .75); font: inherit; }
+.specialists-console textarea { resize: vertical; font: .77rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.specialist-medical { margin: .7rem 0; padding: .75rem; border: 1px solid rgba(255, 187, 92, .35); background: rgba(255, 166, 54, .08); border-radius: 10px; }
+.specialist-medical[hidden] { display: none; }
+.specialist-run-actions { display: flex; gap: .75rem; align-items: center; margin-top: .9rem; }
+#specialistStatus[data-level="error"] { color: #ff9a9a; }
+#specialistStatus[data-level="ok"] { color: #93e6b1; }
+.specialist-tasks, .specialist-approvals { display: grid; gap: .5rem; margin: .75rem 0 1.25rem; }
+.specialist-task-row, .specialist-approval { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .55rem; padding: .62rem; border: 1px solid var(--line, #31394d); border-radius: 9px; background: rgba(255, 255, 255, .025); color: inherit; text-align: left; }
+button.specialist-task-row { width: 100%; cursor: pointer; }
+button.specialist-task-row:hover { border-color: rgba(113, 217, 255, .65); background: rgba(113, 217, 255, .07); }
+.specialist-domain { color: #a7eaff; font-size: .75rem; text-transform: uppercase; }
+.specialist-pill.review, .specialist-pill.needs_review { color: #ffcc82; border-color: rgba(255, 187, 92, .45); background: rgba(255, 187, 92, .1); }
+.specialist-pill.failed { color: #ff9a9a; border-color: rgba(255, 120, 120, .45); background: rgba(255, 120, 120, .1); }
+.specialist-approval { grid-template-columns: 1fr auto; }
+.specialist-approval small { display: block; margin-top: .2rem; opacity: .65; font: .65rem ui-monospace, monospace; }
+.specialist-approval-actions { display: flex; gap: .35rem; }
+.specialist-approval-actions button, #specialistRequestApproval { padding: .4rem .55rem; border: 1px solid rgba(113, 217, 255, .45); border-radius: 7px; color: #bdefff; background: rgba(79, 172, 229, .11); cursor: pointer; }
+.specialist-approval-actions .specialist-deny { border-color: rgba(255, 120, 120, .45); color: #ffb5b5; background: rgba(255, 120, 120, .08); }
+.specialist-empty { margin: .7rem 0; opacity: .65; font-size: .88rem; }
+.specialist-result { margin-top: 1rem; }
+.specialist-result-heading, .specialist-result-meta { display: flex; gap: .6rem; align-items: center; justify-content: space-between; }
+.specialist-result-meta { justify-content: flex-start; flex-wrap: wrap; font: .72rem ui-monospace, monospace; opacity: .8; }
+.specialist-result-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(250px, .75fr); gap: 1rem; margin-top: .65rem; }
+.specialist-result h4 { margin: 0 0 .45rem; font-size: .86rem; }
+#specialistOutput { overflow: auto; max-height: 34rem; margin: 0; padding: .9rem; border-radius: 9px; background: #060b15; color: #d8ebff; font: .75rem/1.48 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#specialistWarnings { margin: 0 0 1rem; padding-left: 1.1rem; font-size: .85rem; line-height: 1.5; }
+.specialist-result details { padding: .7rem; border: 1px solid var(--line, #31394d); border-radius: 9px; }
+.specialist-result details summary { cursor: pointer; margin-bottom: .65rem; }
+@media (max-width: 780px) { .specialists-header, .specialists-grid, .specialist-result-grid { grid-template-columns: 1fr; display: grid; } .specialists-header { gap: .65rem; } .specialist-form-grid, .specialist-medical { grid-template-columns: 1fr; } .specialist-span { grid-column: auto; } }
+
+.specialist-request textarea { font-family: inherit; }
+.specialist-advanced-input { display: block; margin: .8rem 0; padding: .7rem; border: 1px solid var(--line, #31394d); border-radius: 9px; }
+.specialist-advanced-input summary { cursor: pointer; color: var(--muted, #9caac7); }
+.specialist-advanced-input > label { display: grid; gap: .32rem; margin-top: .7rem; font-size: .78rem; color: var(--muted, #9caac7); }

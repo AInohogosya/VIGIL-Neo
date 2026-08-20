@@ -1,0 +1,44 @@
+# Operating-system and editor files
+.DS_Store
+.idea/
+.vscode/
+
+# Python environments, bytecode, and packaging output
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Test, lint, type-check, and coverage output
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+config.yaml
+providers.json
+
+# Local VIGIL state and data stores
+hearth/
+vault/
+logs/
+*.db
+*.sqlite
+*.sqlite3
+
+# Temporary files
+*.log
+*.tmp

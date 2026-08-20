@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+ASSETS="$ROOT/video_assets"
+OUTPUT="$ROOT/VIGIL_Structural_Alpha_Overview.mp4"
+FONT="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+
+ffmpeg -y \
+  -loop 1 -t 16 -i "$ASSETS/bg_architecture_dark.png" \
+  -loop 1 -t 16 -i "$ASSETS/bg_core_dark.png" \
+  -loop 1 -t 16 -i "$ASSETS/bg_executor_dark.png" \
+  -loop 1 -t 16 -i "$ASSETS/bg_limits_dark.png" \
+  -loop 1 -t 16 -i "$ASSETS/bg_architecture_dark.png" \
+  -i "$ASSETS/vigil-factual-narration.wav" \
+  -stream_loop -1 -i "$ASSETS/vigil-structural-bgm-v2.mp3" \
+  -filter_complex "
+    [0:v]format=yuv420p[s0];
+    [1:v]format=yuv420p[s1];
+    [2:v]format=yuv420p[s2];
+    [3:v]format=yuv420p[s3];
+    [4:v]format=yuv420p[s4];
+    [s0][s1]xfade=transition=fade:duration=0.35:offset=15.65[x1];
+    [x1][s2]xfade=transition=fade:duration=0.35:offset=31.30[x2];
+    [x2][s3]xfade=transition=fade:duration=0.35:offset=46.95[x3];
+    [x3][s4]xfade=transition=fade:duration=0.35:offset=62.60[base];
+    [base]drawbox=x=80:y=80:w=650:h=102:color=0x071019@0.78:t=fill,
+    drawtext=fontfile=${FONT}:text='VIGIL':fontcolor=0xF2F5F4:fontsize=52:x=112:y=100,
+    drawtext=fontfile=${FONT}:text='Alpha / structural overview':fontcolor=0x9BB3B5:fontsize=23:x=115:y=164,
+    drawbox=x=80:y=834:w=1300:h=120:color=0x071019@0.86:t=fill:enable='between(t,0,11.5)',
+    drawtext=fontfile=${FONT}:text='ローカルで動作する Python プロセス':fontcolor=0xE7EFEE:fontsize=38:x=112:y=865:enable='between(t,0,11.5)',
+    drawtext=fontfile=${FONT}:text='設定・ログ・SQLite メモリ・状態を Demesne に保存':fontcolor=0xA9BCBD:fontsize=23:x=114:y=915:enable='between(t,2,11.5)',
+    drawbox=x=80:y=834:w=1350:h=120:color=0x071019@0.86:t=fill:enable='between(t,12,25.5)',
+    drawtext=fontfile=${FONT}:text='tick / prompt / state / act':fontcolor=0xE7EFEE:fontsize=38:x=112:y=865:enable='between(t,12,25.5)',
+    drawtext=fontfile=${FONT}:text='中核のループで、状態とモデル呼び出しを扱う':fontcolor=0xA9BCBD:fontsize=23:x=114:y=915:enable='between(t,14,25.5)',
+    drawbox=x=80:y=834:w=1420:h=120:color=0x071019@0.86:t=fill:enable='between(t,26,39.5)',
+    drawtext=fontfile=${FONT}:text='Executor が実行前の条件を確認':fontcolor=0xE7EFEE:fontsize=38:x=112:y=865:enable='between(t,26,39.5)',
+    drawtext=fontfile=${FONT}:text='許可モード・ツール・sandbox ルール':fontcolor=0xA9BCBD:fontsize=23:x=114:y=915:enable='between(t,28,39.5)',
+    drawbox=x=80:y=834:w=1500:h=120:color=0x071019@0.86:t=fill:enable='between(t,40,53.5)',
+    drawtext=fontfile=${FONT}:text='Web / CUI / 外部チャネルのアダプター':fontcolor=0xE7EFEE:fontsize=38:x=112:y=865:enable='between(t,40,53.5)',
+    drawtext=fontfile=${FONT}:text='コードに実装。ただし、実環境での全チャネル検証を意味しない':fontcolor=0xA9BCBD:fontsize=22:x=114:y=915:enable='between(t,42,53.5)',
+    drawbox=x=80:y=808:w=1540:h=146:color=0x071019@0.88:t=fill:enable='between(t,54,68.5)',
+    drawtext=fontfile=${FONT}:text='Alpha の制限':fontcolor=0xF2F5F4:fontsize=38:x=112:y=837:enable='between(t,54,68.5)',
+    drawtext=fontfile=${FONT}:text='常駐・完遂・応答品質・外部サービスの可用性は保証されない':fontcolor=0xC1CECD:fontsize=22:x=114:y=889:enable='between(t,56,68.5)',
+    drawtext=fontfile=${FONT}:text='sandbox はコンテナや VM ではない':fontcolor=0xC1CECD:fontsize=22:x=114:y=924:enable='between(t,57,68.5)',
+    drawbox=x=80:y=808:w=1380:h=146:color=0x071019@0.88:t=fill:enable='between(t,69,77.36)',
+    drawtext=fontfile=${FONT}:text='VIGIL / Alpha':fontcolor=0xF2F5F4:fontsize=44:x=112:y=837:enable='between(t,69,77.36)',
+    drawtext=fontfile=${FONT}:text='実装と制限を見ながら、一緒に改善する':fontcolor=0xC1E7E0:fontsize=29:x=114:y=895:enable='between(t,70,77.36)',
+    fade=t=in:st=0:d=0.6,fade=t=out:st=76.6:d=0.76,format=yuv420p[v];
+    [5:a]volume=1.0,afade=t=in:st=0:d=0.4,afade=t=out:st=75.6:d=1.76[narr];
+    [6:a]volume=0.22,afade=t=in:st=0:d=1.0,afade=t=out:st=74.8:d=2.56[bgm];
+    [narr][bgm]amix=inputs=2:duration=longest:dropout_transition=1[a]
+  " \
+  -map "[v]" -map "[a]" -t 77.36 -r 30 \
+  -c:v libx264 -preset medium -crf 19 -movflags +faststart \
+  -c:a aac -b:a 160k "$OUTPUT"
+
+printf 'Rendered: %s\n' "$OUTPUT"

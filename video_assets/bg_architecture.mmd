@@ -1,0 +1,12 @@
+%%{init: {'theme':'dark','themeVariables': {'background':'#071019','primaryColor':'#0E2230','primaryTextColor':'#DCEAE9','primaryBorderColor':'#4C9C99','lineColor':'#6FA9A4','secondaryColor':'#0B1721','tertiaryColor':'#0A141C','fontFamily':'Inter, Noto Sans CJK JP, sans-serif'}}}%%
+flowchart LR
+  classDef input fill:#0B1721,stroke:#427C82,color:#DCEAE9
+  classDef core fill:#102B37,stroke:#63C7BD,color:#F2F7F6
+  classDef store fill:#111E2A,stroke:#7B9BAD,color:#DCEAE9
+  W[Web]:::input --> C[Core]:::core
+  U[CUI]:::input --> C
+  T[Telegram / webhooks]:::input --> C
+  C --> D[Demesne]:::store
+  D --> L[event log]:::store
+  D --> M[SQLite memory]:::store
+  D --> S[state / config]:::store

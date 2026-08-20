@@ -1,0 +1,12 @@
+%%{init: {'theme':'dark','themeVariables': {'background':'#071019','primaryColor':'#0E2230','primaryTextColor':'#DCEAE9','primaryBorderColor':'#4C9C99','lineColor':'#6FA9A4','secondaryColor':'#0B1721','tertiaryColor':'#0A141C','fontFamily':'Inter, Noto Sans CJK JP, sans-serif'}}}%%
+flowchart LR
+  classDef node fill:#0B1721,stroke:#427C82,color:#DCEAE9
+  classDef gate fill:#152D34,stroke:#E0C47A,color:#F7F1D8
+  classDef out fill:#111E2A,stroke:#7B9BAD,color:#DCEAE9
+  A[act]:::node --> B{permission mode}:::gate
+  B --> C{tool access}:::gate
+  C --> D{sandbox rules}:::gate
+  D --> E[shell / file / memory]:::out
+  B -. refused .-> R[refused]:::out
+  C -. refused .-> R
+  D -. refused .-> R

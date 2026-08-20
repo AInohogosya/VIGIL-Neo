@@ -1,0 +1,150 @@
+/* Design-audit remediation layer: clarity, safety, and accessible hierarchy. */
+:root {
+  --audit-danger-bg: color-mix(in srgb, var(--danger) 10%, var(--bg));
+  --audit-warning: #b45309;
+  --audit-warning-bg: #fff7ed;
+  --audit-success-bg: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  --audit-surface: color-mix(in srgb, var(--bg-soft) 78%, var(--bg));
+}
+html[data-theme="dark"] {
+  --audit-warning: #fbbf24;
+  --audit-warning-bg: #3a2b10;
+}
+button, input, select, textarea { min-height: 38px; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role="button"]:focus-visible {
+  outline: 3px solid var(--focus, #38bdf8);
+  outline-offset: 2px;
+}
+.topbar { gap: 18px; }
+.topbar-right { gap: 8px; }
+.topbar-right > .icon-btn, .topbar-right > .pause-btn { min-width: 38px; min-height: 38px; }
+.icon-btn[aria-label]::after { content: attr(aria-label); position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Operating status comes before decoration. */
+.audit-ops-summary {
+  display: grid;
+  grid-template-columns: minmax(210px, 1.25fr) repeat(3, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 0 0 16px;
+}
+.audit-ops-summary > * {
+  min-height: 78px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  backgr  backgr  backgr  backgr  backbox-shadow: 0 8px 22px color-mix(in srgb, var(--text) 5%, transparent);
+}
+.audit-ops-status { display: grid; gap: 5px; }
+.audit-ops-status p, .audit-ops-stat p { margin: 0; color: var(--text-dim); font-size: 12px; }
+.audit-ops-status strong { display: flex; align-items: center; gap: 8px; font-size: 18px; }
+.audit-ops-status strong::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent-strong); box-shadow: 0 0 0 4px var(--accent-tint); }
+.audit-ops-status[data-level="attention"] { border-color: var(--audit-warning); background: var(--audit-warning-bg); }
+.audit-ops-status[data-level="danger"] { border-color: var(--danger); background: var(--audit-danger-bg); }
+.audit-ops-stat { display: grid; align-content: center; gap: 5px; }
+.audit-ops-stat strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.stage-intent { max-width: 24ch; text-wrap: balance; }
+.stage-context { opacity: .92; }
+.stage-context-kicker, .stage-context-caption, .context-stat span { letter-spacing: .08em; }
+.channel-grid { gap: 10px; }
+.ch-item { min-height: 54px; border-color: var(--border-strong); }
+.ch-item .ch-text:not(:empty)::before { content: : "; color: var(--text-faint); }
+.stream-empty, .minds-empty { padding: 24px 16px; text-align: left; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--audit-surface); }
+.stream-filters[aria-disabled="true"] { opacity: .55; pointer-events: none; }
+
+/* Chat: retain the conversation, reduce long-prompt dominance. */
+.chat-head { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.chat-scroll { padding: 18px max(12px, 4vw) 116px; }
+.msg { max-width: min(760px, 78%); line-height: 1.58; }
+.msg.user { max-width: min(700px, 72%); }
+.msg.audit-long { max-height: 190px; overflow: hidden; position: relative; }
+.msg.audit-long::after { content: ""; position: absolute; inset: auto 0 0; height: 48px; background: linear-gradient(transparent, var(--accent-strong)); pointer-events: none; }
+.audit-expand-message { align-self: flex-end; margin: -8px 0 8px; font-size: 12px; }
+.composer { border: 1px solid var(--border-strong); box-shadow: 0 -10px 28px color-mix(in srgb, var(--bg) 85%, transparent); }
+.audit-chat-context { display: flex; flex-wrap: wrap; gap: 7px; padding: 8px 0 0; }
+.audit-context-chip { border: 1px solid var(--border); border-radius: 999px; padding: 4px 8px; font-size: 11px; color: var(--text-dim); background: var(--audit-surface); }
+
+/* Vitals: explain values, give data absence a meaning, use available space. */
+.vitals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.vitals-grid > .card { min-height: 225px; }
+.vitals-grid > .span-2 { grid-column: span 3; min-height: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.mood-word { text-transform: none; }
+.mood-scale { gap: 6px; font-size: 11px; }
+.mood-scale span { text-align: center; flex: 1 1 0; }
+.kv b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 65%; }
+.audit-data-note { display: flex; gap: 7px; margin: 8px 0 0; padding: 8px 10px; border-radius: 9px; background: var(--audit-warning-bg); color: var(--audit-warning); font-size: 12px; line-height: 1.4; }
+.audit-data-note::before { content: "i"; display: grid; place-items: center; flex: none; width: 16px; height: 16px; border: 1px solid currentColor; border-radius: 50%; font-size: 11px; font-weight: 700; }
+.drive { padding: 9px 0; border-bottom: 1px solid var(--border); }
+.drive:last-child { border-bottom: 0; }
+.drive .drive-head { gap: 8px; }
+
+/* Activity: a single, useful empty state and dangerous action clarity. */
+.activity-toolbar { align-items: center; gap: 14px; }
+.toolbar-filters .filter { min-height: 36px; padding-inline: 11px; }
+.activity-clear { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
+.activity-clear:hover { background: var(--audit-danger-bg); }
+.activity-layout.audit-empty { grid-template-columns: minmax(0, 1fr); }
+.activity-layout.audit-empty .activity-inspector { display: none; }
+.activity-layout.audit-empty .activity-feed-panel { min-height: 360px; }
+.activity-empty { align-content: center; justify-items: start; text-align: left; gap: 9px; padding: 34px; border: 1px dashed var(--border-strong); border-radius: 16px; background: var(--audit-surface); }
+.activity-empty h3 { margin: 0; font-size: 18px; }
+.activity-empty p { margin: 0; max-width: 58ch; }
+.audit-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+/* Settings: make beginner flow distinct from administrative work. */
+.settings-shell { max-width: 1440px; }
+.settings-hero { border-bottom: 1px solid var(--border); padding-bottom: 20px; }
+.settings-health { min-height: 36px; padding-inline: 12px; }
+.settings-steps { position: sticky; top: 68px; z-index: 5; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; box-shadow: 0 8px 20px color-mix(in srgb, var(--bg) 86%, transparent); }
+.audit-settings-modebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--audit-surface); }
+.audit-settings-modebar p { flex: 1 1 250px; margin: 0 8px 0 2px; color: var(--text-dim); font-size: 12px; }
+.audit-settings-modebar button { min-height: 34px; }
+.audit-settings-modebar button.active { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+.settings-section[data-audit-level="advanced"] { border-color: color-mix(in srgb, var(--audit-warning) 45%, var(--border)); }
+.settings-section[data-audit-level=advanced] .section-heading::after { content: 'EOF'"; margin-left: auto; color: var(--audit-warning); font-size: 12px; font-weight: 700; }
+.model-picker:not([open]) .model-picker-content { display: none; }
+.model-picker summary { min-height: 42px; display: flex; align-items: center; justify-content: space-between; }
+.audit-model-guidance { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--audit-surface); }
+.audit-model-guidance div { min-width: 0; }
+.audit-model-guidance b, .audit-model-guidance span { display: block; }
+.audit-model-guidance span { margin-top: 3px; color: var(--text-dim); font-size: 11px; line-height: 1.35; }
+.audit-safety-brief { margin: 0 0 14px; padding: 14px; border: 1px solid var(--audit-warning); border-radius: 12px; background: var(--audit-warning-bg); }
+.audit-safety-brief h3 { margin: 0 0 5px; font-size: 15px; }
+.audit-safety-brief p { margin: 0; color: var(--text-dim); font-size: 12px; line-height: 1.45; }
+.audit-risk-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.audit-risk-item { display: flex; gap: 8px; padding: 9px; border: 1px solid color-mix(in srgb, var(--audit-warning) 40%, var(--border)); border-radius: 9px; background: color-mix(in srgb, var(--audit-warning-bg) 75%, transparent); font-size: 12px; }
+.audit-risk-item b { display: block; margin-bottom: 2px; }
+.permission-card .perm-mode-btn[data-mode="god"] { border-color: var(--danger); color: var(--danger); }
+.permission-card .perm-mode-btn[data-mode="god"].active { background: var(--danger); color: #fff; }
+.perm-field:has(#permAllowDestructive:checked), .perm-field:has(#permAllowWorkspaceEscape:checked) { background: var(--audit-danger-bg); border-color: color-mix(in srgb, var(--danger) 50%, var(--border)); }
+.access-card .secret-row { border-bottom-color: var(--border); }
+
+.audit-confirm-dialog { width: min(520px, calc(100% - 32px)); padding: 0; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--bg); color: var(--text); box-shadow: 0 24px 80px #0008; }
+.audit-confirm-dialog::backdrop { background: #0007; backdrop-filter: blur(2px); }
+.audit-confirm-dialog form { padding: 20px; }
+.audit-confirm-dialog h2 { margin: 0 0 8px; font-size: 20px; }
+.audit-confirm-dialog p { margin: 0; color: var(--text-dim); line-height: 1.55; }
+.audit-confirm-dialog .audit-dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.audit-confirm-dialog .danger-btn { min-width: 112px; }
+.audit-inline-success { color: var(--accent-strong); font-size: 12px; margin-top: 8px; }
+
+@media (max-width: 1020px) {
+  .audit-ops-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .audit-ops-status { grid-column: span 2; }
+  .vitals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vitals-grid > .span-2 { grid-column: span 2; }
+  .audit-model-guidance { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  .topbar { align-items: flex-start; gap: 10px; }
+  .tabs { order: 3; width: 100%; overflow-x: auto; }
+  .topbar-right { margin-left: auto; }
+  .audit-ops-summary, .vitals-grid, .vitals-grid > .span-2, .audit-model-guidance, .audit-risk-list { grid-template-columns: 1fr; }
+  .audit-ops-status, .vitals-grid > .span-2 { grid-column: span 1; }
+  .theater .stage { min-height: 290px; }
+  .stage-readout { padding: 16px; }
+  .msg, .msg.user { max-width: 92%; }
+  .settings-steps { position: static; overflow-x: auto; }
+  .settings-layout { display: block; }
+  .settings-nav { display: flex; overflow-x: auto; position: static; margin-bottom: 12px; }
+  .settings-nav-item { min-width: 176px; }
+}

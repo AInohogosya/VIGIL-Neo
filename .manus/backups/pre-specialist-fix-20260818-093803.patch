@@ -1,0 +1,375 @@
+[1mdiff --git a/src/vigil/specialists/orchestrator.py b/src/vigil/specialists/orchestrator.py[m
+[1mindex 79f89f8..f7d5d51 100644[m
+[1m--- a/src/vigil/specialists/orchestrator.py[m
+[1m+++ b/src/vigil/specialists/orchestrator.py[m
+[36m@@ -6,6 +6,7 @@[m [mchoose, call, and consume product specialist subagents.[m
+ from __future__ import annotations[m
+ [m
+ import json[m
+[32m+[m[32mimport re[m
+ from collections.abc import Callable[m
+ from typing import Any, cast[m
+ [m
+[36m@@ -13,7 +14,7 @@[m [mfrom vigil.specialists.models import Actor, Domain[m
+ from vigil.specialists.policy import TASK_TYPES[m
+ from vigil.specialists.service import SpecialistService[m
+ [m
+[31m-ORCHESTRATOR_PROMPT_VERSION = "specialist-orchestration-1.0.0"[m
+[32m+[m[32mORCHESTRATOR_PROMPT_VERSION = "specialist-orchestration-1.1.0"[m
+ [m
+ SPECIALIST_DEFINITIONS: dict[str, dict[str, Any]] = {[m
+     "sales": {[m
+[36m@@ -49,6 +50,95 @@[m [mSPECIALIST_DEFINITIONS: dict[str, dict[str, Any]] = {[m
+ }[m
+ [m
+ [m
+[32m+[m[32m_SPECIALIST_INVENTORY_PATTERNS = ([m
+[32m+[m[32m    re.compile([m
+[32m+[m[32m        r"\b(?:how many|what|which|list|show|tell me)\b.{0,80}"[m
+[32m+[m[32m        r"\b(?:specialists?|sub[- ]?agents?)\b",[m
+[32m+[m[32m        re.IGNORECASE,[m
+[32m+[m[32m    ),[m
+[32m+[m[32m    re.compile([m
+[32m+[m[32m        r"\b(?:specialists?|sub[- ]?agents?)\b.{0,80}"[m
+[32m+[m[32m        r"\b(?:how many|count|list|names?|available|are there)\b",[m
+[32m+[m[32m        re.IGNORECASE,[m
+[32m+[m[32m    ),[m
+[32m+[m[32m)[m
+[32m+[m[32m_JA_SUBAGENT_TOKEN = "\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8"[m
+[32m+[m[32m_JA_SPECIALIST_TOKEN = "\u5c02\u9580"[m
+[32m+[m[32m_JA_INVENTORY_TOKENS = ([m
+[32m+[m[32m    "\u4f55",[m
+[32m+[m[32m    "\u306a\u306b",[m
+[32m+[m[32m    "\u3044\u304f\u3064",[m
+[32m+[m[32m    "\u5e7e\u3064",[m
+[32m+[m[32m    "\u4e00\u89a7",[m
+[32m+[m[32m    "\u30ea\u30b9\u30c8",[m
+[32m+[m[32m    "\u540d\u524d",[m
+[32m+[m[32m    "\u6559\u3048\u3066",[m
+[32m+[m[32m    "\u3042\u308b",[m
+[32m+[m[32m    "\u6301\u3063\u3066",[m
+[32m+[m[32m    "\u6301\u3064",[m
+[32m+[m[32m    "\u3069\u3093\u306a",[m
+[32m+[m[32m    "\u3069\u306e\u3088\u3046\u306a",[m
+[32m+[m[32m    "\u7a2e\u985e",[m
+[32m+[m[32m    "\u3060\u3051",[m
+[32m+[m[32m    "\u3057\u304b",[m
+[32m+[m[32m)[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef specialist_inventory() -> dict[str, Any]:[m
+[32m+[m[32m    """Return the registered specialist catalog from the runtime source of truth."""[m
+[32m+[m[32m    return {[m
+[32m+[m[32m        "count": len(SPECIALIST_DEFINITIONS),[m
+[32m+[m[32m        "specialists": [[m
+[32m+[m[32m            {"id": domain, "purpose": str(definition["purpose"])}[m
+[32m+[m[32m            for domain, definition in SPECIALIST_DEFINITIONS.items()[m
+[32m+[m[32m        ],[m
+[32m+[m[32m        "source": "runtime_registry",[m
+[32m+[m[32m    }[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef is_specialist_inventory_question(text: str) -> bool:[m
+[32m+[m[32m    """Identify bounded catalog questions that must not rely on LLM recall."""[m
+[32m+[m[32m    if not isinstance(text, str):[m
+[32m+[m[32m        return False[m
+[32m+[m[32m    if any(pattern.search(text) for pattern in _SPECIALIST_INVENTORY_PATTERNS):[m
+[32m+[m[32m        return True[m
+[32m+[m[32m    has_agent_term = _JA_SUBAGENT_TOKEN in text or _JA_SPECIALIST_TOKEN in text[m
+[32m+[m[32m    return has_agent_term and any(token in text for token in _JA_INVENTORY_TOKENS)[m
+[32m+[m
+[32m+[m
+[32m+[m[32m_JA_INVENTORY_FOLLOWUP_TOKENS = ("\u305d\u308c\u3060\u3051", "\u305d\u308c\u3057\u304b", "\u672c\u5f53\u306b", "\u305d\u3093\u306a\u306f\u305a", "\u9055\u3046", "\u304a\u304b\u3057\u3044")[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef is_specialist_inventory_followup(text: str, messages: list[dict[str, Any]]) -> bool:[m
+[32m+[m[32m    """Route short follow-ups to the registered catalog after a specialist question."""[m
+[32m+[m[32m    if not isinstance(text, str) or not any(token in text for token in _JA_INVENTORY_FOLLOWUP_TOKENS):[m
+[32m+[m[32m        return False[m
+[32m+[m[32m    prior_user_messages = [[m
+[32m+[m[32m        str(message.get("text", ""))[m
+[32m+[m[32m        for message in messages[:-1][m
+[32m+[m[32m        if message.get("kind") == "user"[m
+[32m+[m[32m    ][m
+[32m+[m[32m    return any(is_specialist_inventory_question(message) for message in prior_user_messages[-6:])[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef specialist_inventory_response(text: str, *, lang: str = "en") -> str:[m
+[32m+[m[32m    """Format a deterministic catalog answer in the caller's language."""[m
+[32m+[m[32m    inventory = specialist_inventory()[m
+[32m+[m[32m    names = ", ".join(item["id"] for item in inventory["specialists"])[m
+[32m+[m[32m    is_japanese = lang.lower().startswith("ja") or not text.isascii()[m
+[32m+[m[32m    if is_japanese:[m
+[32m+[m[32m        return ([m
+[32m+[m[32m            f"\u767b\u9332\u6e08\u307f\u306e\u5c02\u9580\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u306f{inventory['count']}\u3064\u3067\u3059: {names}. "[m
+[32m+[m[32m            "\u3053\u306e\u56de\u7b54\u306f\u5b9f\u884c\u6642\u30ec\u30b8\u30b9\u30c8\u30ea\u304b\u3089\u751f\u6210\u3057\u3066\u3044\u307e\u3059. Seven \u306f\u767b\u9332\u6e08\u307f\u306e\u8b58\u5225\u5b50\u3067\u306f\u3042\u308a\u307e\u305b\u3093."[m
+[32m+[m[32m        )[m
+[32m+[m[32m    return ([m
+[32m+[m[32m        f"VIGIL has {inventory['count']} registered specialist domains: {names}. "[m
+[32m+[m[32m        "This answer is generated from the runtime registry. "[m
+[32m+[m[32m        "Seven is not a registered specialist identifier."[m
+[32m+[m[32m    )[m
+[32m+[m
+[32m+[m
+[32m+[m
+ def orchestrator_instructions() -> str:[m
+     """Return the immutable specialist-delegation section of the Cortex prompt."""[m
+     definitions = json.dumps(SPECIALIST_DEFINITIONS, ensure_ascii=False, sort_keys=True)[m
+[36m@@ -74,6 +164,11 @@[m [mdef orchestrator_instructions() -> str:[m
+             " pricing is recalculated by VIGIL, never by the model.",[m
+             "After a delegate_specialist receipt, consume its result in a later act."[m
+             " Clearly report task_id, review_required, evidence limitations, and warnings to the user.",[m
+[32m+[m[32m            "FACTUAL SPECIALIST INVENTORY RULE: For factual questions about available "[m
+[32m+[m[32m            "specialist subagents, SPECIALIST DEFINITIONS is the sole source of truth. "[m
+[32m+[m[32m            "VIGIL has exactly 5 registered specialist domains: sales, cybersecurity, "[m
+[32m+[m[32m            "research, medical, and coding. Do not introduce aliases, names, or agents "[m
+[32m+[m[32m            "not present in those definitions. Seven is not a registered specialist identifier.",[m
+             "SPECIALIST DEFINITIONS:",[m
+             definitions,[m
+         ][m
+[1mdiff --git a/src/vigil/specialists/service.py b/src/vigil/specialists/service.py[m
+[1mindex 5ce6929..0ea12b1 100644[m
+[1m--- a/src/vigil/specialists/service.py[m
+[1m+++ b/src/vigil/specialists/service.py[m
+[36m@@ -8,7 +8,7 @@[m [mfrom typing import Any[m
+ [m
+ from vigil.common.naming import new_id[m
+ from vigil.specialists.models import Actor, Evidence, SpecialistResult, SpecialistTask[m
+[31m-from vigil.specialists.policy import SpecialistPolicyError, requires_review, validate_task[m
+[32m+[m[32mfrom vigil.specialists.policy import TASK_TYPES, SpecialistPolicyError, requires_review, validate_task[m
+ from vigil.specialists.prompts import PROMPT_VERSION, build_prompt[m
+ from vigil.specialists.store import SpecialistStore[m
+ [m
+[36m@@ -266,7 +266,7 @@[m [mclass SpecialistService:[m
+     def snapshot(self, *, actor: Actor, domain: str | None = None) -> dict[str, Any]:[m
+         return {[m
+             "enabled": self.enabled,[m
+[31m-            "domains": ["sales", "cybersecurity", "research", "medical", "coding"],[m
+[32m+[m[32m            "domains": list(TASK_TYPES),[m
+             "tasks": self.store.list_tasks(actor.tenant_id, domain),[m
+             "pending_approvals": self.store.list_approvals(actor.tenant_id),[m
+             "audit": self.store.recent_audit(actor.tenant_id),[m
+[1mdiff --git a/src/vigil/web/runtime.py b/src/vigil/web/runtime.py[m
+[1mindex 57f3a2e..9130ba7 100644[m
+[1m--- a/src/vigil/web/runtime.py[m
+[1m+++ b/src/vigil/web/runtime.py[m
+[36m@@ -1327,9 +1327,9 @@[m [mclass WebRuntime:[m
+         executor = core.executor[m
+         orig_execute = executor.execute[m
+ [m
+[31m-        async def observed_execute(act: Any) -> Any:[m
+[32m+[m[32m        async def observed_execute(act: Any, *args: Any, **kwargs: Any) -> Any:[m
+             hub.phase("executing", detail=str(getattr(act, "type", "act")))[m
+[31m-            receipt = await orig_execute(act)[m
+[32m+[m[32m            receipt = await orig_execute(act, *args, **kwargs)[m
+             hub.emit([m
+                 {[m
+                     "type": "act",[m
+[36m@@ -1397,6 +1397,12 @@[m [mclass WebRuntime:[m
+ [m
+         self._specialists = SpecialistService(memory=self._runtime.memory, complete=complete)[m
+ [m
+[32m+[m[32m    def specialist_inventory(self) -> dict[str, Any]:[m
+[32m+[m[32m        """Return the current specialist catalog without invoking an LLM."""[m
+[32m+[m[32m        from vigil.specialists.orchestrator import specialist_inventory as runtime_specialist_inventory[m
+[32m+[m
+[32m+[m[32m        return runtime_specialist_inventory()[m
+[32m+[m
+     def specialist_snapshot([m
+         self, actor_data: dict[str, Any], domain: str | None = None[m
+     ) -> dict[str, Any]:[m
+[36m@@ -1522,6 +1528,19 @@[m [mclass WebRuntime:[m
+             return {"ok": True, "duplicate": True}[m
+         self._messages = self._chat_history.messages()[m
+         self._hub.chat_message(self._messages[-1])[m
+[32m+[m[32m        from vigil.specialists.orchestrator import ([m
+[32m+[m[32m            is_specialist_inventory_followup,[m
+[32m+[m[32m            is_specialist_inventory_question,[m
+[32m+[m[32m            specialist_inventory_response,[m
+[32m+[m[32m        )[m
+[32m+[m
+[32m+[m[32m        if is_specialist_inventory_question(text) or is_specialist_inventory_followup(text, self._messages):[m
+[32m+[m[32m            response = specialist_inventory_response(text, lang=self._lang)[m
+[32m+[m[32m            self._chat_history.append(kind="vigil", text=response)[m
+[32m+[m[32m            self._messages = self._chat_history.messages()[m
+[32m+[m[32m            self._hub.speak(channel="web", context_key=WEB_CONTEXT, text=response)[m
+[32m+[m[32m            return {"ok": True, "deterministic": True, "source": "runtime_registry"}[m
+[32m+[m
+         event = core.sensorium.normalize([m
+             source="web",[m
+             channel="web",[m
+[1mdiff --git a/src/vigil/web/server.py b/src/vigil/web/server.py[m
+[1mindex 4fc7212..5b701b1 100644[m
+[1m--- a/src/vigil/web/server.py[m
+[1m+++ b/src/vigil/web/server.py[m
+[36m@@ -139,6 +139,8 @@[m [mclass DashboardHandler(BaseHTTPRequestHandler):[m
+         return self._json({"messages": self.server.runtime.transcript(limit=80)})[m
+       if path == "/api/approvals":[m
+         return self._json({"pending": self.server.runtime.pending_approvals()})[m
+[32m+[m[32m      if path == "/api/specialists/catalog":[m
+[32m+[m[32m        return self._json(self.server.runtime.specialist_inventory())[m
+       if path == "/api/specialists":[m
+         query = parse_qs(urlparse(self.path).query)[m
+         domain = query.get("domain", [None])[0][m
+[1mdiff --git a/src/vigil/web/static/index.html b/src/vigil/web/static/index.html[m
+[1mindex 17ef43d..f7e29d1 100644[m
+[1m--- a/src/vigil/web/static/index.html[m
+[1m+++ b/src/vigil/web/static/index.html[m
+[36m@@ -503,8 +503,8 @@[m
+   </div>[m
+ </div>[m
+ [m
+[31m-<script src="/app.js"></script>[m
+[32m+[m[32m<script src="/static-copy.js"></script><script src="/app.js"></script>[m
+ <script src="/audit-improvements.js?v=design-audit-2"></script>[m
+[31m-<script src="/specialists.js?v=specialists-1"></script>[m
+[32m+[m[32m<script src="/specialists.js?v=specialists-2"></script>[m
+ </body>[m
+ </html>[m
+[1mdiff --git a/src/vigil/web/static/specialists.js b/src/vigil/web/static/specialists.js[m
+[1mindex a64c035..60a11af 100644[m
+[1m--- a/src/vigil/web/static/specialists.js[m
+[1m+++ b/src/vigil/web/static/specialists.js[m
+[36m@@ -175,7 +175,9 @@[m
+   }[m
+ [m
+   function mount() {[m
+[31m-    const main = qs("main");[m
+[32m+[m[32m    // Specialists is an opt-in surface. Do not append it to the primary[m
+[32m+[m[32m    // dashboard unless a dedicated host has been explicitly provided.[m
+[32m+[m[32m    const main = qs("[data-specialists-host]");[m
+     if (!main || qs("#specialistsConsole")) return;[m
+     const section = document.createElement("section");[m
+     section.id = "specialistsConsole";[m
+[1mdiff --git a/tests/test_specialist_orchestration.py b/tests/test_specialist_orchestration.py[m
+[1mindex d56e23a..e664746 100644[m
+[1m--- a/tests/test_specialist_orchestration.py[m
+[1m+++ b/tests/test_specialist_orchestration.py[m
+[36m@@ -8,7 +8,15 @@[m [mfrom vigil.common.memorydb import MemoryStore[m
+ from vigil.common.schema import Act[m
+ from vigil.core.cortex import Cortex[m
+ from vigil.executor.executor import Executor[m
+[31m-from vigil.specialists.orchestrator import SpecialistDelegateRouter, orchestrator_instructions[m
+[32m+[m[32mfrom vigil.specialists.orchestrator import ([m
+[32m+[m[32m    SPECIALIST_DEFINITIONS,[m
+[32m+[m[32m    SpecialistDelegateRouter,[m
+[32m+[m[32m    is_specialist_inventory_followup,[m
+[32m+[m[32m    is_specialist_inventory_question,[m
+[32m+[m[32m    orchestrator_instructions,[m
+[32m+[m[32m    specialist_inventory,[m
+[32m+[m[32m    specialist_inventory_response,[m
+[32m+[m[32m)[m
+ from vigil.specialists.service import SpecialistService[m
+ [m
+ [m
+[36m@@ -106,3 +114,55 @@[m [mdef test_core_runtime_binds_specialist_delegate_router(tmp_path) -> None:[m
+     cfg.data["demesne_root"] = str(tmp_path)[m
+     runtime = _build_core_runtime(cfg, dry=True)[m
+     assert runtime.core.executor._specialist_delegate is not None[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef test_specialist_inventory_is_derived_from_the_runtime_registry() -> None:[m
+[32m+[m[32m    inventory = specialist_inventory()[m
+[32m+[m
+[32m+[m[32m    assert inventory["count"] == len(SPECIALIST_DEFINITIONS) == 5[m
+[32m+[m[32m    assert [item["id"] for item in inventory["specialists"]] == [[m
+[32m+[m[32m        "sales",[m
+[32m+[m[32m        "cybersecurity",[m
+[32m+[m[32m        "research",[m
+[32m+[m[32m        "medical",[m
+[32m+[m[32m        "coding",[m
+[32m+[m[32m    ][m
+[32m+[m[32m    assert inventory["source"] == "runtime_registry"[m
+[32m+[m[32m    assert "Seven" not in {item["id"] for item in inventory["specialists"]}[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef test_inventory_questions_are_detected_and_answered_from_the_registry() -> None:[m
+[32m+[m[32m    question = "\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u306f\u4f55\u500b\u3042\u308b\uff1f"[m
+[32m+[m[32m    assert is_specialist_inventory_question(question)[m
+[32m+[m[32m    assert is_specialist_inventory_question("What specialist subagents are available?")[m
+[32m+[m[32m    assert is_specialist_inventory_question("\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u3092\u6301\u3063\u3066\u308b\uff1f")[m
+[32m+[m[32m    assert is_specialist_inventory_question("\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u306f\u3069\u3093\u306a\u306e\u3092\u6301\u3063\u3066\u308b\uff1f")[m
+[32m+[m[32m    assert is_specialist_inventory_question("\u30b3\u30fc\u30c7\u30a3\u30f3\u30b0\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u3057\u304b\u306a\u3044\u306e\uff1f")[m
+[32m+[m[32m    assert is_specialist_inventory_question("\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u306f\u305d\u308c\u3060\u3051\uff1f")[m
+[32m+[m
+[32m+[m[32m    response = specialist_inventory_response(question, lang="ja")[m
+[32m+[m[32m    for domain in ("sales", "cybersecurity", "research", "medical", "coding"):[m
+[32m+[m[32m        assert domain in response[m
+[32m+[m[32m    assert "5\u3064" in response[m
+[32m+[m[32m    assert "Seven " in response[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef test_orchestrator_prompt_prohibits_unregistered_specialist_aliases() -> None:[m
+[32m+[m[32m    prompt = orchestrator_instructions()[m
+[32m+[m
+[32m+[m[32m    assert "FACTUAL SPECIALIST INVENTORY RULE" in prompt[m
+[32m+[m[32m    assert "exactly 5 registered specialist domains" in prompt[m
+[32m+[m[32m    assert "Seven is not a registered specialist identifier" in prompt[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef test_specialist_inventory_followup_uses_prior_specialist_question() -> None:[m
+[32m+[m[32m    messages = [[m
+[32m+[m[32m        {"kind": "user", "text": "\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u3092\u6301\u3063\u3066\u308b\uff1f"},[m
+[32m+[m[32m        {"kind": "vigil", "text": "\u767b\u9332\u6e08\u307f\u306e\u5c02\u9580\u30b5\u30d6\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u306f5\u3064\u3067\u3059\u3002"},[m
+[32m+[m[32m        {"kind": "user", "text": "\u305d\u3093\u306a\u306f\u305a\u304c\u306a\u3044\u306a"},[m
+[32m+[m[32m    ][m
+[32m+[m
+[32m+[m[32m    assert is_specialist_inventory_followup(messages[-1]["text"], messages)[m
+[32m+[m[32m    assert not is_specialist_inventory_followup("\u3053\u3093\u306b\u3061\u306f", messages)[m
+[1mdiff --git a/tests/test_web_specialists.py b/tests/test_web_specialists.py[m
+[1mindex 378baa3..eece917 100644[m
+[1m--- a/tests/test_web_specialists.py[m
+[1m+++ b/tests/test_web_specialists.py[m
+[36m@@ -60,3 +60,50 @@[m [mdef test_specialist_routes_and_assets_are_registered() -> None:[m
+     assert 'path == "/api/specialists/approvals"' in server[m
+     assert "/specialists.css" in index[m
+     assert "/specialists.js" in index[m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef test_web_chat_answers_specialist_inventory_without_cortex(tmp_path) -> None:[m
+[32m+[m[32m    cfg = Config()[m
+[32m+[m[32m    cfg.data["demesne_root"] = str(tmp_path)[m
+[32m+[m[32m    runtime = WebRuntime(cfg)[m
+[32m+[m[32m    runtime._core = object()[m
+[32m+[m
+[32m+[m[32m    result = runtime.chat([m
+[32m+[m[32m        "How many specialist subagents are available?",[m
+[32m+[m[32m        message_id="specialist-inventory",[m
+[32m+[m[32m    )[m
+[32m+[m
+[32m+[m[32m    assert result == {[m
+[32m+[m[32m        "ok": True,[m
+[32m+[m[32m        "deterministic": True,[m
+[32m+[m[32m        "source": "runtime_registry",[m
+[32m+[m[32m    }[m
+[32m+[m[32m    messages = runtime.pending_lines()[m
+[32m+[m[32m    assert [message["kind"] for message in messages[-2:]] == ["user", "vigil"][m
+[32m+[m[32m    assert "5 registered specialist domains" in messages[-1]["text"][m
+[32m+[m[32m    assert "Seven is not" in messages[-1]["text"][m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef test_web_runtime_exposes_runtime_specialist_catalog(tmp_path) -> None:[m
+[32m+[m[32m    cfg = Config()[m
+[32m+[m[32m    cfg.data["demesne_root"] = str(tmp_path)[m
+[32m+[m
+[32m+[m[32m    catalog = WebRuntime(cfg).specialist_inventory()[m
+[32m+[m
+[32m+[m[32m    assert catalog["count"] == 5[m
+[32m+[m[32m    assert [item["id"] for item in catalog["specialists"]] == [[m
+[32m+[m[32m        "sales",[m
+[32m+[m[32m        "cybersecurity",[m
+[32m+[m[32m        "research",[m
+[32m+[m[32m        "medical",[m
+[32m+[m[32m        "coding",[m
+[32m+[m[32m    ][m
+[32m+[m
+[32m+[m
+[32m+[m[32mdef test_specialists_console_requires_an_explicit_host() -> None:[m
+[32m+[m[32m    source_path = "src/vigil/web/static/specialists.js"[m
+[32m+[m[32m    with open(source_path, encoding="utf-8") as handle:[m
+[32m+[m[32m        source = handle.read()[m
+[32m+[m
+[32m+[m[32m    assert 'qs("[data-specialists-host]")' in source[m
+[32m+[m[32m    assert 'qs("main")' not in source[m

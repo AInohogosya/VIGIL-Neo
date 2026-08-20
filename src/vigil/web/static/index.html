@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#10131a">
+<title>VIGIL — console</title>
+<link rel="icon" href="/favicon.svg">
+<link rel="stylesheet" href="/style.css?v=theme-contrast-2">
+<link rel="stylesheet" href="/audit-improvements.css?v=design-audit-2">
+<link rel="stylesheet" href="/model-provider-rebuild.css?v=1">
+<style id="pause-control-override">
+  /* Keep the hit area aligned with neighboring topbar controls. */
+  #pauseBtn {
+    display: inline-grid !important;
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+    place-items: center !important;
+    padding: 0 !important;
+    border-width: 1px !important;
+    border-radius: 10px !important;
+    box-shadow: none !important;
+  }
+
+  /* The SVG is the single source of truth for pause and play glyphs. */
+  #pauseBtn .pause-btn-icon {
+    display: block !important;
+    width: 14px !important;
+    height: 14px !important;
+    min-width: 14px !important;
+    max-width: 14px !important;
+    max-height: 14px !important;
+    flex: none !important;
+    fill: currentColor !important;
+  }
+
+  #pauseBtn .pause-btn-icon path { fill: currentColor !important; }
+  #pauseBtn::before { content: none !important; display: none !important; }
+
+  html[data-theme="light"] #pauseBtn,
+  html[data-theme="light"] #pauseBtn:hover,
+  html[data-theme="light"] #pauseBtn.is-paused,
+  html[data-theme="light"] #pauseBtn.is-paused:hover {
+    background: #e5efed !important;
+    border-color: #78928e !important;
+    color: #111111 !important;
+  }
+
+  html[data-theme="dark"] #pauseBtn,
+  html[data-theme="dark"] #pauseBtn:hover,
+  html[data-theme="dark"] #pauseBtn.is-paused,
+  html[data-theme="dark"] #pauseBtn.is-paused:hover {
+    color: #ffffff !important;
+  }
+  #pauseBtn .sr-only {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+  }
+</style>
+<link rel="stylesheet" href="/specialists.css?v=specialists-v5">
+</head>
+<body data-view="theater">
+
+<noscript>
+  <p style="padding:16px;font-family:ui-monospace,monospace">VIGIL needs JavaScript to load your workspace. Enable JavaScript and reload this page.</p>
+</noscript>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-orb" id="brandOrb" aria-hidden="true"></span>
+    <span class="brand-name">VIGIL</span>
+    <span class="brand-tag">workspace</span>
+  </div>
+
+  <nav class="tabs" id="tabs" role="tablist" aria-label="views">
+    <button class="tab active" id="tab-theater" role="tab" aria-selected="true" aria-controls="view-theater" tabindex="0" data-view="theater" data-i18n="tab_theater">Theater</button>
+    <button class="tab" id="tab-chat" role="tab" aria-selected="false" aria-controls="view-chat" tabindex="-1" data-view="chat" data-i18n="tab_chat">Chat</button>
+    <button class="tab" id="tab-vitals" role="tab" aria-selected="false" aria-controls="view-vitals" tabindex="-1" data-view="vitals" data-i18n="tab_vitals">Vitals</button>
+    <button class="tab" id="tab-activity" role="tab" aria-selected="false" aria-controls="view-activity" tabindex="-1" data-view="activity" data-i18n="tab_activity">Activity</button>
+    <button class="tab" id="tab-settings" role="tab" aria-selected="false" aria-controls="view-settings" tabindex="-1" data-view="settings" data-i18n="tab_settings">Settings</button>
+  </nav>
+
+  <div class="topbar-right">
+    <span class="conn-pill" id="connPill" role="status">
+      <span class="conn-dot" id="connDot" aria-hidden="true"></span>
+      <span class="conn-label" id="connLabel">connecting…</span>
+    </span>
+    <button class="pause-btn" id="pauseBtn" type="button" aria-pressed="false" aria-label="Pause VIGIL" title="Pause VIGIL (Ctrl+Shift+P)">
+      <svg class="pause-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path id="pauseBtnIcon" d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/>
+      </svg>
+      <span class="sr-only">Pause VIGIL</span>
+    </button>
+    <div class="lang-ctl" id="langCtl">
+
+      <button class="icon-btn" id="langToggle" type="button" aria-expanded="false" aria-haspopup="menu" data-gloss="g_language" title="language">EN</button>
+      <div class="lang-menu" id="langMenu" role="menu" aria-label="language" hidden>
+        <button type="button" role="menuitemradio" data-lang="en" aria-checked="true" data-i18n="lang_en">English</button>
+        <button type="button" role="menuitemradio" data-lang="zh" aria-checked="false" data-i18n="lang_zh">中文</button>
+        <button type="button" role="menuitemradio" data-lang="ja" aria-checked="false" data-i18n="lang_ja">日本語</button>
+      </div>
+    </div>
+    <button class="icon-btn" id="openCui" type="button" title="Open VIGIL CUI" aria-label="Open VIGIL CUI">CUI</button>
+    <a class="icon-btn specialist-link" href="/specialists" title="Open specialist workspace">WORKFLOWS</a>
+    <button class="icon-btn" id="themeToggle" title="toggle light / dark theme" data-gloss="g_theme_toggle">◐</button>
+    <div class="accent-ctl" id="accentCtl">
+      <button class="icon-btn accent-btn" id="accentBtn" type="button" aria-expanded="false" aria-haspopup="dialog" data-gloss="g_accent" title="theme color">
+        <span class="accent-swatch" id="accentSwatch" aria-hidden="true"></span>
+      </button>
+      <div class="accent-menu" id="accentMenu" role="dialog" aria-label="theme color" hidden>
+        <div class="accent-menu-head">
+          <span class="accent-menu-title" data-i18n="accent_title">theme color</span>
+          <button class="icon-btn accent-close" id="accentClose" type="button" data-gloss="g_close" aria-label="close">✕</button>
+        </div>
+        <div class="accent-presets" id="accentPresets"></div>
+        <label class="accent-custom">
+          <input type="color" id="accentPicker" value="#7cdbca">
+          <span data-i18n="accent_custom">custom…</span>
+        </label>
+        <button class="ghost-btn accent-reset" id="accentReset" type="button" data-i18n="accent_reset">reset to default</button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="conn-banner" id="connBanner" role="alert" hidden>
+  <span data-i18n="conn_banner">connection to VIGIL lost — retrying…</span>
+  <button class="conn-retry" id="connRetry" type="button" data-i18n="conn_retry">retry now</button>
+</div>
+
+<main>
+
+<!-- ============================== THEATER ============================== -->
+<section id="view-theater" class="view theater active" role="tabpanel" aria-labelledby="tab-theater">
+
+  <div class="process-bar">
+    <div class="process-track">
+      <div class="pipeline-step" data-phase="sensing" data-gloss="g_sense" title="scan channels for incoming messages"><span class="step-num">1</span><span class="step-label" data-i18n="stage_sense">sense</span></div>
+      <div class="pipeline-conn" data-after="sensing"></div>
+      <div class="pipeline-step" data-phase="vitals" data-gloss="g_vitals" title="update internal state"><span class="step-num">2</span><span class="step-label" data-i18n="stage_vitals">vitals</span></div>
+      <div class="pipeline-conn" data-after="vitals"></div>
+      <div class="pipeline-step" data-phase="bazaar" data-gloss="g_bazaar" title="choose tools for this beat"><span class="step-num">3</span><span class="step-label" data-i18n="stage_bazaar">bazaar</span></div>
+      <div class="pipeline-conn" data-after="bazaar"></div>
+      <div class="pipeline-step" data-phase="thinking" data-gloss="g_think" title="the cortex decides"><span class="step-num">4</span><span class="step-label" data-i18n="stage_think">think</span></div>
+      <div class="pipeline-conn" data-after="thinking"></div>
+      <div class="pipeline-step" data-phase="executing" data-gloss="g_act" title="run the chosen acts"><span class="step-num">5</span><span class="step-label" data-i18n="stage_act">act</span></div>
+      <div class="pipeline-conn" data-after="executing"></div>
+      <div class="pipeline-step" data-phase="persisting" data-gloss="g_persist" title="write to the loom"><span class="step-num">6</span><span class="step-label" data-i18n="stage_persist">persist</span></div>
+    </div>
+  </div>
+
+  <div class="theater-body">
+    <div class="left-col">
+      <section class="panel stage" aria-label="current state">
+        <div class="stage-stars" id="stageStars" aria-hidden="true"></div>
+        <div class="stage-bg-ctl" id="stageBgCtl">
+          <button class="stage-bg-btn" id="stageBgBtn" type="button" aria-expanded="false" aria-haspopup="menu" data-gloss="g_stage_bg" title="stage background">
+            <span class="stage-bg-swatch" aria-hidden="true"></span>
+            <span class="stage-bg-label" id="stageBgLabel" data-i18n="bg_default">default</span>
+          </button>
+          <div class="stage-bg-menu" id="stageBgMenu" role="menu" aria-label="stage background" hidden>
+            <button type="button" role="menuitemradio" data-bg="default" aria-checked="true" data-i18n="bg_default">default</button>
+            <button type="button" role="menuitemradio" data-bg="abstract" aria-checked="false" data-i18n="bg_abstract">abstract</button>
+          </div>
+        </div>
+        <div class="stage-body is-loading" id="stageBody">
+          <div class="stage-loading" data-i18n="stage_loading">waiting for status…</div>
+          <div class="stage-readout">
+            <div class="state-row">
+              <span class="state-dot" id="stateDot" aria-hidden="true"></span>
+              <span class="state-phase" id="stagePhase" data-i18n="phase_idle">idle</span>
+              <span class="state-elapsed" id="stageElapsed">0:00:00</span>
+            </div>
+            <div class="stage-intent" id="stageIntent" data-i18n="hint_watching">watching the loop…</div>
+            <div class="stage-detail" id="stageDetail"></div>
+            <div class="stage-tick" id="stageTick"></div>
+            <div class="stage-err" id="stageErr" role="status" hidden></div>
+          </div>
+        </div>
+        <div class="stage-context" role="note" aria-label="live context">
+          <div class="stage-context-head"><span class="stage-context-kicker">LIVE CONTEXT</span><span class="stage-context-signal"><i></i> ONLINE</span></div>
+          <div class="context-orbit" aria-hidden="true"><span class="context-orbit-core"></span><span class="context-orbit-ring ring-a"></span><span class="context-orbit-ring ring-b"></span></div>
+          <div class="stage-context-caption">CURRENT LOOP</div>
+          <div class="stage-context-phase" id="stageContextPhase">idle</div>
+          <div class="stage-context-grid"><div class="context-stat"><span>MINDS</span><strong id="stageContextMinds">0</strong></div><div class="context-stat"><span>SIGNAL</span><strong id="stageContextSignalText">quiet</strong></div></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="channels">
+        <div class="panel-title">
+          <span data-i18n="pan_channels">channels</span>
+          <span class="status-chip" id="channelActiveChip" data-i18n="chip_quiet">all quiet</span>
+        </div>
+        <div class="channel-grid" id="channelGrid"></div>
+      </section>
+    </div>
+
+    <div class="right-col">
+      <section class="panel minds-panel" aria-label="active minds">
+        <div class="panel-title">
+          <span data-i18n="pan_minds">active minds</span>
+          <span class="count-pill" id="activeMindsCount">0</span>
+        </div>
+        <div class="busy-kbd" id="busyKbd" hidden>
+          <span class="busy-light" aria-hidden="true"></span> <span data-i18n="busy_agents">agents active — see below</span>
+        </div>
+        <div class="minds-empty" id="mindsEmpty" data-i18n="no_minds">no active minds</div>
+        <div id="mindsList" class="minds-list"></div>
+      </section>
+
+      <section class="panel stream-panel" aria-label="stream">
+        <div class="panel-title">
+          <span data-i18n="pan_stream">stream</span>
+          <div class="stream-filters" id="streamFilters" role="group" aria-label="stream filters">
+            <button class="filter active" data-filter="all" data-i18n="filter_all">all</button>
+            <button class="filter" data-filter="channel" data-i18n="filter_channel">channels</button>
+            <button class="filter" data-filter="llm" data-i18n="filter_llm">llm</button>
+            <button class="filter" data-filter="act" data-i18n="filter_act">acts</button>
+            <button class="filter" data-filter="speak" data-i18n="filter_speak">speech</button>
+            <button class="filter" data-filter="sleep" data-i18n="filter_sleep">sleep</button>
+          </div>
+        </div>
+        <div class="stream-scroll" id="streamScroll">
+          <div class="stream-list" id="streamList"></div>
+          <div class="stream-empty" id="streamEmpty" data-i18n="no_events">no events yet</div>
+        </div>
+      </section>
+    </div>
+  </div>
+</section>
+
+<!-- ================================ CHAT =============================== -->
+<section id="view-chat" class="view" role="tabpanel" aria-labelledby="tab-chat">
+  <div class="chat-wrap">
+    <div class="chat-head">
+      <span class="chan-dot web" aria-hidden="true"></span>
+      <span data-i18n="chat_channel">web channel</span>
+      <span class="chat-sub" id="chatSub" data-i18n="chat_sub">talk to VIGIL through the dashboard</span>
+    </div>
+    <div class="chat-scroll" id="chatScroll" aria-live="polite"></div>
+    <form class="composer" id="composer">
+      <textarea id="composerInput" rows="1" autocomplete="off" placeholder="talk to VIGIL…" aria-label="talk to VIGIL"></textarea>
+      <button type="button" class="composer-btn" id="quickToggle" data-gloss="g_quick" aria-expanded="false" aria-haspopup="dialog" title="session summary"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+      <button type="submit" data-i18n="send">send</button>
+    </form>
+    <div class="composer-hint" data-i18n="composer_hint">Enter to send · Shift+Enter for a new line</div>
+    <div class="quick-panel" id="quickPanel" role="dialog" tabindex="-1" hidden>
+      <div class="qp-head">
+        <span class="qp-title" data-i18n="quick_summary">session summary</span>
+        <span class="qp-pending approvals-chip" id="qpApprovals" data-gloss="g_pending" title="pending approvals">0 pending</span>
+      </div>
+      <div class="qp-section">
+        <div class="qp-label" data-i18n="perm_mode_label">permission mode</div>
+        <div class="summary-value" id="sumMode">–</div>
+        <div class="qp-label" data-i18n="sandbox_label">sandbox</div>
+        <div class="summary-value" id="sumSandbox">–</div>
+      </div>
+      <div class="qp-section">
+        <div class="qp-label" data-i18n="behavior_label">behavior</div>
+        <div class="summary-value" id="sumBehavior">–</div>
+        <div class="qp-label" data-i18n="approvals_label">approvals</div>
+        <div class="summary-value" id="sumApprovals">0 <span data-i18n="qp_pending">pending</span></div>
+      </div>
+      <div class="qp-divider"></div>
+      <div class="qp-actions">
+        <button class="primary-btn" id="qpOpenSettings" data-i18n="open_settings">open full settings…</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- =============================== VITALS ============================== -->
+<section id="view-vitals" class="view" role="tabpanel" aria-labelledby="tab-vitals">
+  <div class="vitals-grid">
+    <div class="card">
+      <div class="card-title" data-i18n="lab_mood">mood</div>
+      <div class="mood-word" id="vitalsMood">–</div>
+      <div class="mood-meter"><div class="mood-fill" id="vitalsMoodFill"></div></div>
+      <div class="mood-scale"><span data-i18n="mood_hollow">hollow</span><span data-i18n="mood_brooding">brooding</span><span data-i18n="mood_weary">weary</span><span data-i18n="mood_curious">curious</span><span data-i18n="mood_focused">focused</span><span data-i18n="mood_exalted">exalted</span></div>
+    </div>
+    <div class="card">
+      <div class="card-title" data-i18n="core_label">core</div>
+      <div class="kv"><span data-i18n="kv_phase">phase</span><b id="vitalsPhase">–</b></div>
+      <div class="kv"><span data-i18n="kv_binding" data-gloss="g_binding" title="the model that runs the core loop">cortex binding</span><b id="vitalsCortex">–</b></div>
+      <div class="kv"><span data-i18n="kv_ticks">ticks</span><b id="vitalsTicks">–</b></div>
+      <div class="kv"><span data-i18n="kv_loom" data-gloss="g_loom" title="long-term memory store">loom entries</span><b id="vitalsLoom">–</b></div>
+      <div class="kv"><span data-i18n="kv_obsession" data-gloss="g_obsession" title="persistent focus on an open thread">obsession</span><b id="vitalsObsession" data-i18n="obsession_no">no</b></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span data-i18n="drives_label" data-gloss="g_drives" title="internal priorities guiding behavior">drives</span></div>
+      <div class="drives-grid" id="drivesGrid"></div>
+    </div>
+    <div class="card span-2">
+      <div class="card-title" data-i18n="vital_bars">vital bars</div>
+      <div class="bigbar">
+        <div class="bigbar-head"><span data-i18n="lab_arousal">arousal</span><b id="bigArousalV">0%</b></div>
+        <div class="bigbar-track"><div class="bigbar-fill" id="bigArousal"></div></div>
+        <div class="bigbar-note" data-i18n="note_arousal">metronome beats faster when arousal is high</div>
+      </div>
+      <div class="bigbar">
+        <div class="bigbar-head"><span data-i18n="lab_fatigue">fatigue</span><b id="bigFatigueV">0%</b></div>
+        <div class="bigbar-track"><div class="bigbar-fill warm" id="bigFatigue"></div></div>
+        <div class="bigbar-note" data-i18n="note_fatigue">recovers after a sleep cycle</div>
+      </div>
+      <div class="bigbar">
+        <div class="bigbar-head"><span data-i18n="lab_sleep">sleep pressure</span><b id="bigSleepV">0%</b></div>
+        <div class="bigbar-track"><div class="bigbar-fill cool" id="bigSleep"></div></div>
+        <div class="bigbar-note" data-i18n="note_sleep">at 80% VIGIL will fall asleep and dream</div>
+      </div>
+      <div class="bigbar">
+        <div class="bigbar-head"><span data-i18n="tick_interval" data-gloss="g_metronome" title="seconds between loop beats">tick interval</span><b id="bigIntervalV">–</b></div>
+        <div class="bigbar-track"><div class="bigbar-fill violet" id="bigInterval"></div></div>
+        <div class="bigbar-note" data-i18n="note_interval">seconds between metronome beats</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== ACTIVITY ============================= -->
+<section id="view-activity" class="view" role="tabpanel" aria-labelledby="tab-activity">
+ <div class="activity-shell">
+   <header class="activity-hero">
+     <div>
+       <p class="activity-kicker" data-activity-i18n="activity_kicker">OPERATIONS LOG</p>
+       <h1 data-activity-i18n="activity_title">Understand what VIGIL did</h1>
+       <p class="activity-intro" data-activity-i18n="activity_intro">Every event is explained in plain language. When something fails, select it for the exact error and a practical recovery path.</p>
+     </div>
+     <div class="activity-live-note"><span class="activity-live-dot" aria-hidden="true"></span><span data-activity-i18n="activity_live">Live event feed</span></div>
+   </header>
+
+   <section class="activity-overview" data-activity-aria-label="activity_summary" aria-label="Activity summary">
+     <div class="activity-stat"><span class="activity-stat-label" data-activity-i18n="activity_recorded">Recorded</span><strong id="activityTotal">0</strong><span class="activity-stat-copy" data-activity-i18n="activity_events_session">events in this session</span></div>
+     <div class="activity-stat success"><span class="activity-stat-label" data-activity-i18n="activity_completed">Completed</span><strong id="activitySuccess">0</strong><span class="activity-stat-copy" data-activity-i18n="activity_finished_ok">finished without an error</span></div>
+     <div class="activity-stat attention"><span class="activity-stat-label" data-activity-i18n="activity_attention">Needs attention</span><strong id="activityAttention">0</strong><span class="activity-stat-copy" data-activity-i18n="activity_errors_or_running">errors or work in progress</span></div>
+   </section>
+
+   <div class="activity-toolbar" data-activity-aria-label="activity_controls" aria-label="Activity controls">
+     <div class="toolbar-filters" id="activityFilters" data-activity-aria-label="activity_filter_label" aria-label="Filter activity">
+       <button class="filter active" data-filter="all" data-activity-i18n="activity_filter_all">All events</button>
+       <button class="filter" data-filter="attention" data-activity-i18n="activity_filter_attention">Needs attention</button>
+       <button class="filter" data-filter="channel" data-activity-i18n="activity_filter_channel">Messages</button>
+       <button class="filter" data-filter="llm" data-activity-i18n="activity_filter_llm">Model work</button>
+       <button class="filter" data-filter="act" data-activity-i18n="activity_filter_act">Actions</button>
+       <button class="filter" data-filter="system" data-activity-i18n="activity_filter_system">System</button>
+      </div>
+     <div class="activity-toolbar-end"><span class="activity-count" id="activityCount">0 visible</span><button class="ghost-btn activity-clear" id="activityClear" data-activity-i18n="activity_clear">Clear activity</button></div>
+    </div>
+
+   <div class="activity-layout">
+     <section class="activity-feed-panel" aria-labelledby="activityFeedTitle">
+       <div class="activity-panel-head"><div><p class="activity-panel-label" data-activity-i18n="activity_timeline">TIMELINE</p><h2 id="activityFeedTitle" data-activity-i18n="activity_latest">Latest events</h2></div><span class="activity-panel-hint" data-activity-i18n="activity_select_hint">Select an event to inspect it</span></div>
+       <div class="activity-list" id="activityList" role="feed" aria-live="polite" aria-busy="false"></div>
+       <div class="activity-empty" id="activityEmpty" hidden>
+         <span class="activity-empty-mark" aria-hidden="true">·</span>
+         <h3 data-activity-i18n="activity_empty_title">No activity to show</h3>
+         <p data-activity-i18n="activity_empty_body">New messages, model calls, system cycles, and actions will appear here with a clear explanation.</p>
+       </div>
+     </section>
+     <aside class="activity-inspector" id="activityInspector" aria-live="polite" data-activity-aria-label="activity_detail_label" aria-label="Selected activity details"></aside>
+   </div>
+  </div>
+</section>
+<!-- ============================== SETTINGS ============================= -->
+<section id="view-settings" class="view" role="tabpanel" aria-labelledby="tab-settings">
+  <div class="settings-shell">
+    <header class="settings-hero">
+      <div>
+        <div class="eyebrow">VIGIL / CONTROL CENTER</div>
+        <h1 data-i18n="settings_center_title">Settings center</h1>
+        <p data-i18n="settings_center_subtitle">Choose what VIGIL uses. You can switch models without editing config files.</p>
+      </div>
+      <div class="settings-health" id="settingsHealth"><span class="health-dot"></span><span data-i18n="settings_ready">ready to configure</span></div>
+    </header>
+
+    <div class="settings-steps" aria-label="setup progress">
+      <div class="setup-step active"><span>1</span><div><b data-i18n="setup_step_model">Choose a model</b><small data-i18n="setup_step_model_hint">Select a provider and model</small></div></div>
+      <div class="setup-line"></div>
+      <div class="setup-step"><span>2</span><div><b data-i18n="setup_step_key">Connect access</b><small data-i18n="setup_step_key_hint">Add an API key when needed</small></div></div>
+      <div class="setup-line"></div>
+      <div class="setup-step"><span>3</span><div><b data-i18n="setup_step_live">Run safely</b><small data-i18n="setup_step_live_hint">Permissions stay explicit</small></div></div>
+    </div>
+
+    <div class="settings-layout">
+      <aside class="settings-nav" aria-label="settings sections">
+        <div class="settings-nav-label" data-i18n="settings_sections">SETTINGS</div>
+        <button class="settings-nav-item active" data-settings-jump="model-center"><span class="nav-icon">✦</span><span><b data-i18n="nav_model">Model center</b><small data-i18n="nav_model_hint">Switch instantly</small></span></button>
+        <button class="settings-nav-item" data-settings-jump="provider-access"><span class="nav-icon">⌁</span><span><b data-i18n="nav_provider">Provider access</b><small data-i18n="nav_provider_hint">Keys and connection</small></span></button>
+        <button class="settings-nav-item" data-settings-jump="behavior"><span class="nav-icon">◌</span><span><b data-i18n="nav_behavior">Behavior</b><small data-i18n="nav_behavior_hint">Timing and replies</small></span></button>
+        <button class="settings-nav-item" data-settings-jump="permissions"><span class="nav-icon">◇</span><span><b data-i18n="nav_permissions">Permissions</b><small data-i18n="nav_permissions_hint">Safety boundaries</small></span></button>
+        <button class="settings-nav-item" data-settings-jump="notifications"><span class="nav-icon">&#9834;</span><span><b data-i18n="nav_notifications">Sound notifications</b><small data-i18n="nav_notifications_hint">Alerts and volume</small></span></button>
+        <button class="settings-nav-item" data-settings-jump="shortcuts"><span class="nav-icon">K</span><span><b data-shortcut-i18n="nav_shortcuts">Keyboard shortcuts</b><small data-shortcut-i18n="nav_shortcuts_hint">Modifier combinations</small></span></button>
+        <button class="settings-nav-item" data-settings-jump="advanced"><span class="nav-icon">⋯</span><span><b data-i18n="nav_advanced">Advanced</b><small data-i18n="nav_advanced_hint">Raw config</small></span></button>
+        <div class="settings-nav-tip"><b data-i18n="settings_tip_title">New here?</b><span data-i18n="settings_tip_body">Start with Model center. Everything else can stay on its default.</span></div>
+      </aside>
+
+      <div class="settings-main">
+<section class="settings-section model-center-v2" id="model-center">
+  <div class="section-heading model-section-heading">
+    <div><div class="eyebrow" data-i18n="section_01">01 / MODEL CENTER</div><h2 data-i18n="model_center_title">What should VIGIL think with?</h2><p data-i18n="model_center_subtitle">Pick a role, choose a provider, preview available models, then apply.</p></div>
+    <button class="ghost-btn refresh-models-btn" id="refreshModelsBtn" type="button"><span data-i18n="refresh_models">refresh</span></button>
+  </div>
+  <div class="model-live-summary" id="currentBindingCard" aria-live="polite">
+    <div class="binding-orb" aria-hidden="true">*</div>
+    <div class="model-live-copy"><span class="micro-label" data-i18n="current_model">CURRENT MODEL</span><strong id="currentModelLabel">-</strong><small id="currentModelMeta" data-i18n="current_model_hint">Choose a role to see its active model</small></div>
+    <span class="live-badge" data-i18n="active_badge">ACTIVE</span>
+  </div>
+  <section class="model-mode-region" aria-labelledby="model-mode-title">
+    <div><span class="panel-kicker" id="model-mode-title">MODEL ROUTING</span><strong id="modelModeTitle">Single model</strong><small id="modelModeDescription">One selected model is used everywhere.</small></div>
+    <label class="model-mode-toggle" for="modelSwitchingToggle"><span>Auto switch</span><input id="modelSwitchingToggle" type="checkbox" role="switch" aria-describedby="modelModeDescription"><i aria-hidden="true"></i></label>
+  </section>
+  <div class="model-workspace">
+    <section class="model-role-region" id="modelRoleRegion" aria-labelledby="model-role-step">
+      <div class="model-region-header"><span class="panel-kicker" id="model-role-step" data-i18n="step_role">STEP 1: ROLE</span><span class="model-region-help">Choose what you are configuring</span></div>
+      <div id="purposeCards" class="purpose-cards model-role-list"></div>
+      <select id="setPurpose" class="visually-hidden" aria-label="purpose"></select>
+    </section>
+    <section class="model-config-region" aria-labelledby="model-config-step">
+      <div class="model-region-header"><span class="panel-kicker" id="model-config-step" data-i18n="step_model">STEP 2: MODEL</span><span class="model-region-help">Provider, model, then apply</span></div>
+      <div class="model-field-grid">
+        <label class="model-control provider-control"><span class="model-control-label" data-i18n="provider">Provider</span><input id="providerSearch" class="picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search providers..." aria-label="Search providers" aria-controls="setProvider"><select id="setProvider" aria-label="provider"></select></label>
+        <label class="model-control model-control-model" id="modelPicker"><span class="model-control-label" data-i18n="model">Model</span><input id="modelSearch" class="picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search models..." aria-label="Search models" aria-controls="setModel" disabled><select id="setModel" disabled aria-label="model"><option data-i18n="fetch_models">fetch models...</option></select></label>
+      </div>
+      <div class="model-selection-state" id="modelNote" role="status"><span class="preview-icon" aria-hidden="true">i</span><span data-i18n="model_preview_hint">Select a provider to load its available models.</span></div>
+      <div class="model-config-footer"><span class="model-selection-count" id="modelCount" aria-live="polite"></span><div class="switch-actions"><button class="primary-btn" id="bindModelBtn" disabled data-i18n="apply_model">apply model</button><span class="save-status" id="modelSaveStatus" aria-live="polite"></span></div></div>
+    </section>
+  </div>
+  <section class="model-bindings-region" id="modelBindingsRegion" aria-labelledby="model-bindings-heading">
+    <div class="binding-list-head"><div><span id="model-bindings-heading" data-i18n="all_bindings">VIGIL roles</span><small data-i18n="binding_list_hint">Each role can use a different model</small></div><span class="bindings-caption">Configured bindings</span></div>
+    <div class="binding-table" id="bindingTable"></div>
+  </section>
+</section>
+<section class="settings-section provider-access-v2" id="provider-access">
+  <div class="section-heading provider-section-heading"><div><div class="eyebrow" data-i18n="section_02">02 / PROVIDER ACCESS</div><h2 data-i18n="provider_access_title">Connect your providers</h2><p data-i18n="provider_access_subtitle">Keys are stored securely and never written into config.yaml.</p></div><span class="vault-badge"><span data-i18n="secure_storage">secure storage</span></span></div>
+  <div class="provider-access-layout">
+    <section class="provider-key-card" aria-labelledby="provider-keys-heading"><div class="provider-card-heading"><div><span class="panel-kicker" id="provider-keys-heading" data-i18n="api_keys">provider API keys</span><p>Connect only the providers you plan to use. Existing keys stay hidden.</p></div><span class="lock-note" data-i18n="lock_keys">stored securely</span></div><div class="provider-vault-note">Stored in the OS keyring or encrypted vault - never in config files.</div><div id="secretProviders" class="secret-provider-list"></div></section>
+    <aside class="provider-security-card"><span class="provider-security-icon" aria-hidden="true">KEY</span><h3>Credential safety</h3><p>Keys are requested only when you save a provider. Leave an existing key blank to keep it unchanged.</p><ul><li>Not shown after saving</li><li>Not copied to config.yaml</li><li>Remove a key to disconnect</li></ul></aside>
+  </div>
+  <details class="provider-integrations" open><summary><span><span class="panel-kicker" data-i18n="messaging">messaging apps</span><small>Optional channels and access controls</small></span><span class="lock-note" data-i18n="optional_label">optional</span></summary><div class="provider-integrations-body"><div id="secretMessaging"></div><div class="field telegram-allowlist"><label data-i18n="tg_label">Telegram allowed chat IDs</label><input id="cfgTelegramChats" placeholder="123456789, -100123456789"><div class="row"><button class="ghost-btn" id="saveTelegramChats" data-i18n="save_allowlist">save allowlist</button><span class="save-status" id="tgSaveStatus"></span></div></div></div></details>
+</section>
+        <section class="settings-section" id="behavior">
+          <div class="section-heading"><div><div class="eyebrow" data-i18n="section_03">03 / BEHAVIOR</div><h2 data-i18n="behavior_title">Make VIGIL feel right</h2><p data-i18n="behavior_subtitle">Defaults are a good starting point. Change these only when you know why.</p></div></div>
+          <div class="behavior-card"><div class="grid-3"><div class="field"><label data-i18n="metro_min">metronome min (s)</label><input type="number" step="0.5" id="cfgMetronomeMin"></div><div class="field"><label data-i18n="metro_max">metronome max (s)</label><input type="number" step="0.5" id="cfgMetronomeMax"></div><div class="field"><label data-i18n="ack_timeout">ack timeout (s)</label><input type="number" step="0.5" id="cfgAckTimeout"></div><div class="field"><label data-i18n="retries_label">cortex parse retries</label><input type="number" step="1" min="0" id="cfgRetries"></div><div class="field"><label data-i18n="thinking_level">LLM thinking level</label><select id="cfgThinkingLevel"><option value="low" data-i18n="thinking_low">low</option><option value="medium" data-i18n="thinking_medium">medium</option><option value="high" data-i18n="thinking_high">high</option></select><small data-i18n="thinking_level_hint">Controls reasoning effort for compatible models.</small></div><div class="field"><label data-i18n="quiet_start">quiet hours start</label><input id="cfgQuietStart" placeholder="22:00"></div><div class="field"><label data-i18n="quiet_end">quiet hours end</label><input id="cfgQuietEnd" placeholder="08:00"></div><div class="field"><label data-i18n="max_letters">max daily letters</label><input type="number" step="1" id="cfgMaxLetters"></div><div class="field"><label data-i18n="social_debt">social debt limit</label><input type="number" step="1" id="cfgSocialDebt"></div><div class="field"><label data-i18n="nim_url">NIM base URL</label><input id="cfgNimUrl" placeholder="http://localhost:8000/v1"></div><div class="field"><label data-i18n="ack_override">ack model override</label><input id="cfgAckModel" placeholder="(inherit cortex)"></div></div><div class="field"><label data-i18n="ack_per_channel">pre-task acknowledgments per channel</label><div class="toggle-row" id="ackToggles"></div></div><div class="governance-box" id="governanceBox"></div><div class="row"><button class="primary-btn" id="saveBehavior" data-i18n="apply_behavior_settings">apply behavior settings</button><span class="save-status" id="behaviorSaveStatus"></span></div></div>
+        </section>
+
+        <section class="settings-section" id="permissions">
+          <div class="section-heading"><div><div class="eyebrow" data-i18n="section_04">04 / SAFETY</div><h2 data-i18n="permissions_title">Keep VIGIL safe</h2><p data-i18n="permissions_subtitle">Policy mode is recommended for new users. You can always review actions before they run.</p></div></div>
+          <div class="permission-card"><div class="perm-section" id="permModeSection"><div class="perm-label" data-i18n="perm_mode_label">permission mode</div><div class="perm-modes" id="permModes"><button class="perm-mode-btn" data-mode="policy" data-i18n="mode_policy">policy</button><button class="perm-mode-btn" data-mode="auto" data-i18n="mode_auto">auto</button><button class="perm-mode-btn" data-mode="god" data-i18n="mode_god">god</button></div><p class="perm-desc" id="permModeDesc">–</p></div><div class="perm-section" id="permSandboxSection"><div class="perm-label" data-i18n="sandbox_overrides">sandbox overrides</div><div class="perm-grid" id="permSandboxGrid"><div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permNetDeny" checked><span data-i18n="deny_network">deny network</span></label></div><div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowDestructive"><span data-i18n="allow_destructive">allow destructive commands</span></label></div><div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowChaining"><span data-i18n="allow_chaining">allow command chaining</span></label></div><div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowWorkspaceEscape"><span data-i18n="allow_escape">allow workspace escape</span></label></div><div class="perm-field"><label data-i18n="timeout_seconds">timeout (seconds)</label><input type="number" step="1" min="1" id="permTimeout"></div></div></div><div class="perm-section" id="permToolsSection"><div class="perm-label" data-i18n="tools_label">tool access</div><p class="perm-desc" data-i18n="tools_hint">Grant or deny VIGIL access to each tool, per basic function — shell commands, file edits, messaging, and more. Tools without access are refused on every surface.</p><div class="perm-tools-bar"><span class="perm-tools-count" id="permToolsCount">–</span><span class="perm-tools-actions"><button type="button" class="perm-mini-btn" id="toolsGrantAll" data-i18n="tools_grant_all">grant all</button><button type="button" class="perm-mini-btn" id="toolsClearAll" data-i18n="tools_clear_all">clear all</button></span></div><div class="perm-grid" id="permToolsGrid"></div></div><div class="perm-actions"><button class="primary-btn" id="savePermissions" data-i18n="apply_permissions">apply permissions</button><span class="save-status" id="permSaveStatus"></span></div></div>
+        </section>
+
+        <section class="settings-section" id="notifications">
+          <div class="section-heading"><div><div class="eyebrow">05 / NOTIFICATIONS</div><h2 data-reply-i18n="title">Reply notifications</h2><p data-reply-i18n="subtitle">Make a VIGIL reply noticeable even while you are working in another tab.</p></div></div>
+          <div class="notification-card">
+            <label class="notification-toggle"><input type="checkbox" id="replyNotifyEnabled" checked><span><b data-reply-i18n="enabled">Notify when VIGIL replies</b><small data-reply-i18n="enabled_hint">Changes the tab icon and plays a sound after a web reply.</small></span></label>
+            <div class="notification-grid">
+              <div class="field"><label for="replyNotifyVolume" data-reply-i18n="volume">Sound volume</label><div class="volume-control"><input id="replyNotifyVolume" type="range" min="0" max="100" step="1" value="65"><output id="replyNotifyVolumeValue" for="replyNotifyVolume">65%</output></div></div>
+              <div class="field"><label for="replySoundSelect" data-reply-i18n="sound">Notification sound</label><select id="replySoundSelect">
+                <option value="notification1" data-reply-i18n="sound_1">Notification sound 1</option><option value="notification2" data-reply-i18n="sound_2">Notification sound 2</option>
+                <option value="notification3" data-reply-i18n="sound_3">Notification sound 3</option><option value="notification4" data-reply-i18n="sound_4">Notification sound 4</option><option value="custom" data-reply-i18n="sound_custom">My uploaded sound</option>
+
+              </select></div>
+            </div>
+            <div class="notification-actions"><label class="file-picker"><span data-reply-i18n="upload">Upload a custom sound</span><input type="file" id="replySoundFile" accept="audio/*"></label><button class="ghost-btn" id="replySoundTest" type="button" data-reply-i18n="test">Test sound</button><span class="save-status" id="replyNotificationStatus" aria-live="polite"></span></div>
+            <p class="notification-note" data-reply-i18n="note">Notification sound 1 is the default. Custom audio stays only in this browser.</p>
+          </div>
+        </section>
+        <section class="settings-section" id="shortcuts">
+          <div class="section-heading"><div><div class="eyebrow" data-shortcut-i18n="eyebrow">06 / KEYBOARD</div><h2 data-shortcut-i18n="title">Keyboard shortcuts</h2><p data-shortcut-i18n="subtitle">Use familiar modifier keys for VIGIL actions while avoiding reserved system and browser shortcuts.</p></div></div><div class="shortcut-card">
+            <div class="shortcut-list" id="shortcutList" role="list" aria-label="Keyboard shortcuts"></div>
+            <div class="shortcut-actions"><span class="save-status" id="shortcutStatus" aria-live="polite"></span><button class="ghost-btn" id="resetShortcuts" type="button" data-shortcut-i18n="reset">Restore defaults</button></div>
+          </div>
+        </section>
+        <details class="settings-section advanced-section" id="advanced"><summary><span><span class="eyebrow" data-i18n="section_05">05 / ADVANCED</span><h2 data-i18n="advanced_config">Advanced configuration</h2></span><span class="lock-note" data-i18n="adv_hint">Raw config for experienced users</span></summary><p class="adv-warn" data-i18n="yaml_warn"></p><textarea id="configYaml" rows="14" spellcheck="false" aria-label="config.yaml"></textarea><div class="row"><button class="primary-btn" id="saveYaml" data-i18n="save_yaml">save config.yaml</button><button class="ghost-btn" id="reloadYaml" data-i18n="yaml_reload">discard edits &amp; reload</button><span class="save-status" id="yamlSaveStatus"></span></div></details>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- sleep overlay -->
+<div class="sleep-overlay" id="sleepOverlay" hidden>
+  <div class="stars" id="stars"></div>
+  <div class="sleep-moon" aria-hidden="true"></div>
+  <div class="sleep-text" data-i18n="sleep_text">VIGIL is dreaming…</div>
+  <div class="sleep-stage" id="sleepStageText" data-i18n="sleep_settling">settling</div>
+  <div class="sleep-wake-hint" id="sleepWakeHint" data-i18n="sleep_click_wake">waiting for VIGIL to wake</div>
+</div>
+
+<!-- approval toast -->
+<div class="approval-toast" id="approvalToast" role="alert" hidden>
+  <div class="toast-title" data-i18n="approval_title">consent needed</div>
+  <div id="approvalBody" class="toast-body"></div>
+  <div class="toast-actions">
+    <button class="primary-btn" id="approveBtn" data-i18n="approve">approve</button>
+    <button class="danger-btn" id="denyBtn" data-i18n="deny">deny</button>
+  </div>
+</div>
+
+<script src="/static-copy.js"></script><script src="/app.js"></script>
+<script src="/audit-improvements.js?v=design-audit-2"></script>
+<script src="/specialists.js?v=specialists-v3"></script>
+</body>
+</html>

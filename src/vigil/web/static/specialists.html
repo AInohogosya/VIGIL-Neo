@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>VIGIL — Specialist Workspace</title>
+  <link rel="stylesheet" href="/style.css?v=specialists-v3">
+  <link rel="stylesheet" href="/specialists.css?v=specialists-v4">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; min-height: 100vh; background: #060b15; color: #e8f1ff; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+    .specialist-shell { width: min(1320px, calc(100% - 32px)); margin: 0 auto; padding: 28px 0 56px; }
+    .specialist-nav { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:24px; }
+    .specialist-nav a { color:#a7eaff; text-decoration:none; font-size:.9rem; }
+    .specialist-nav a:hover { text-decoration:underline; }
+    .specialist-nav .brand { color:#f1f8ff; font-weight:700; letter-spacing:.08em; }
+    [data-specialists-host] { display:block; }
+    .specialist-catalog { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.75rem; margin:0 0 1rem; }
+    .specialist-catalog-card { border:1px solid #31394d; border-radius:12px; padding:.85rem; background:#101827; }
+    .specialist-catalog-card h3 { margin:0 0 .35rem; font-size:.95rem; }
+    .specialist-catalog-card p { margin:.25rem 0; color:#b8c5d9; font-size:.78rem; line-height:1.45; }
+    .specialist-catalog-card code { color:#a7eaff; font-size:.72rem; word-break:break-word; }
+    .specialist-catalog-card .catalog-status { display:inline-block; margin-top:.45rem; color:#93e6b1; font-size:.74rem; }
+    .specialist-catalog-card .catalog-status.blocked { color:#ffcc82; }
+    .specialists-error { border:1px solid #8f3f4d; border-radius:10px; padding:1rem; color:#ffb5b5; background:rgba(164,43,62,.12); }
+  </style>
+</head>
+<body>
+  <div class="specialist-shell">
+    <nav class="specialist-nav" aria-label="VIGIL navigation">
+      <span class="brand">VIGIL / SPECIALIST WORKSPACE</span>
+      <a href="/">← Dashboard</a>
+    </nav>
+    <main data-specialists-host aria-live="polite"></main>
+  </div>
+  <script src="/specialists.js?v=specialists-v3"></script>
+</body>
+</html>

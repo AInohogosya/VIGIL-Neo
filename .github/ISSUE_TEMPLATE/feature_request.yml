@@ -1,0 +1,45 @@
+name: Feature request
+description: Propose a focused improvement to VIGIL.
+title: "feature: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing an idea. For broad or exploratory proposals, start a GitHub Discussion. Do not include secrets, private data, or security-sensitive details.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and discussions for a similar proposal.
+          required: true
+        - label: I reviewed the roadmap and design decisions where relevant.
+          required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem to solve
+      description: Describe the user-facing need, workflow obstacle, or reliability gap.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed outcome
+      description: Describe the desired result rather than only an implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives c      labe  - type: textarea
+    id: implications
+    attributes:
+      label: State, consent, privacy, or compatibility implications
+      description: Explain whether the request affects persistent data, approvals, provider control, credentials, or existing configurations.
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Include safe mockups, examples, or links. Remove private data.

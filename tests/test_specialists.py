@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from vigil.common.memorydb import MemoryStore
+from vigil.specialists.models import Actor
+from vigil.specialists.policy import SpecialistPolicyError
+from vigil.specialists.service import SpecialistService
+
+
+async def complete_sales(_: str, __: str) -> str:
+    return json.dumps(
+        {
+            "facts": [],
+            "assumptions": [],
+            "unknowns": ["evidence unavailable"],
+            "recommended_actions": ["review"],
+            "proposal": {"pricing_draft": {"total": 999999}},
+        }
+    )
+
+
+async def complete_security(_: str, __: str) -> str:
+    return json.dumps(
+        {
+            "severity": "high",
+            "response_actions": [
+                {"action": "isolate host", "target": "host-1", "execution": "execute"}
+            ],
+        }
+    )
+
+
+async def complete_research(_: str, __: str) -> str:
+    return json.dumps(
+        {
+            "claim_ledger": [
+                {
+                    "claim": "A claim",
+                    "citations": [
+                        {"evidence_id": "source-1", "locator": "p.1", "relation": "supports"}
+                    ],
+                }
+            ]
+        }
+    )
+
+
+async def complete_medical(_: str, __: str) -> str:
+    return json.dumps({"summary": {"normalized_findings": []}, "review_required": False})
+
+
+def actor(*roles: str, **extra: str) -> Actor:
+    return Actor(
+        actor_id=extra.pop("actor_id", "operator-a"),
+        tenant_id="local",
+        roles=roles or ("operator",),
+        purpose=extra.pop("purpose", "clinical support"),
+        patient_ref=extra.pop("patient_ref", "patient-token"),
+        consent_ref=extra.pop("consent_ref", "consent-token"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_sales_price_is_never_trusted_from_model(tmp_path) -> None:
+    service = SpecialistService(memory=MemoryStore(tmp_path / "memory.db"), complete=complete_sales)
+    result = await service.run(
+        domain="sales",
+        task_type="proposal_draft",
+        actor=actor("sales_rep"),
+        payload={"unit_price": 100, "quantity": 2, "approved_discount_percent": 0},
+        evidence=[],
+    )
+    assert result.review_required is True
+    assert result.output["proposal"]["pricing_draft"]["total"] == 200
+    assert result.output["proposal"]["pricing_draft"]["calculated_by"] == "vigil_deterministic_pricing"
+
+
+@pytest.mark.asyncio
+async def test_security_hunt_rejects_unsafe_syntax_and_response_is_proposal_only(tmp_path) -> None:
+    service = SpecialistService(memory=MemoryStore(tmp_path / "memory.db"), complete=complete_security)
+    with pytest.raises(SpecialistPolicyError):
+        await service.run(
+            domain="cybersecurity",
+            task_type="threat_hunt",
+            actor=actor("soc_analyst"),
+            payload={
+                "query": "delete from alerts",
+                "data_source": "siem",
+                "start_at": "2026-01-01T00:00:00Z",
+                "end_at": "2026-01-02T00:00:00Z",
+                "max_rows": 50,
+            },
+            evidence=[],
+        )
+    result = await service.run(
+        domain="cybersecurity",
+        task_type="response_plan",
+        actor=actor("soc_analyst"),
+        payload={},
+        evidence=[],
+    )
+    assert result.output["response_actions"][0]["execution"] == "proposal_only"
+    assert result.review_required is True
+
+
+@pytest.mark.asyncio
+async def test_research_requires_reproducible_evidence_locator(tmp_path) -> None:
+    service = SpecialistService(memory=MemoryStore(tmp_path / "memory.db"), complete=complete_research)
+    result = await service.run(
+        domain="research",
+        task_type="report",
+        actor=actor("researcher"),
+        payload={"topic": "evidence"},
+        evidence=SpecialistService.parse_evidence(
+            [{"id": "source-1", "source_type": "paper", "source_uri": "local://paper", "excerpt": "Text", "locator": "p.1", "confidence": 1}]
+        ),
+    )
+    assert result.output["claim_ledger"][0]["citations"][0]["locator"] == "p.1"
+
+
+@pytest.mark.asyncio
+async def test_medical_requires_clinical_context_and_always_requires_review(tmp_path) -> None:
+    service = SpecialistService(memory=MemoryStore(tmp_path / "memory.db"), complete=complete_medical)
+    with pytest.raises(SpecialistPolicyError):
+        await service.run(
+            domain="medical",
+            task_type="intake",
+            actor=Actor(actor_id="nurse-a", tenant_id="local", roles=("nurse",)),
+            payload={"free_text": "synthetic data"},
+            evidence=[],
+        )
+    result = await service.run(
+        domain="medical",
+        task_type="intake",
+        actor=actor("nurse"),
+        payload={"free_text": "synthetic data"},
+        evidence=[],
+    )
+    assert result.review_required is True
+    assert result.output["review_required"] is True
+
+
+@pytest.mark.asyncio
+async def test_approval_requires_a_second_actor(tmp_path) -> None:
+    service = SpecialistService(memory=MemoryStore(tmp_path / "memory.db"), complete=complete_sales)
+    requester = actor("sales_rep", actor_id="requester")
+    result = await service.run(
+        domain="sales",
+        task_type="lead_research",
+        actor=requester,
+        payload={"company_name": "Example"},
+        evidence=[],
+    )
+    approval = service.request_approval(
+        tenant_id="local",
+        task_id=result.task_id,
+        actor=requester,
+        action_type="crm_write",
+        payload={"account": "example"},
+    )
+    with pytest.raises(ValueError):
+        service.decide_approval(actor=requester, approval_id=approval["approval_id"], approved=True)
+    reviewer = actor("sales_manager", actor_id="reviewer")
+    assert service.decide_approval(actor=reviewer, approval_id=approval["approval_id"], approved=True)
+    assert service.snapshot(actor=reviewer)["pending_approvals"] == []

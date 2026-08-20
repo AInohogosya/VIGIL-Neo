@@ -1,0 +1,10 @@
+%%{init: {'theme':'dark','themeVariables': {'background':'#071019','primaryColor':'#0E2230','primaryTextColor':'#DCEAE9','primaryBorderColor':'#4C9C99','lineColor':'#6FA9A4','secondaryColor':'#0B1721','tertiaryColor':'#0A141C','fontFamily':'Inter, Noto Sans CJK JP, sans-serif'}}}%%
+flowchart LR
+  classDef node fill:#0B1721,stroke:#427C82,color:#DCEAE9
+  classDef focus fill:#102B37,stroke:#63C7BD,color:#F2F7F6
+  A[tick]:::focus --> B[prompt]:::node
+  B --> C[model binding]:::node
+  C --> D[state values]:::node
+  D --> E[act]:::focus
+  E --> F[Executor]:::node
+  F --> A

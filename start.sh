@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+RED='\033[0;31m'
+CYAN='\033[0;36m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+NC='\033[0m'
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
+HOST="127.0.0.1"
+PORT=8787
+LANG=""
+BROWSER=""
+
+usage() {
+  echo "Usage: $0 [--host HOST] [--port PORT] [--lang en|zh|ja] [--no-browser]"
+  exit 0
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --host)   HOST="$2"; shift 2 ;;
+    --port)   PORT="$2"; shift 2 ;;
+    --lang)   LANG="$2"; shift 2 ;;
+    --no-browser) BROWSER="0"; shift ;;
+    -h|--help) usage ;;
+    *) echo "Unknown flag: $1"; usage ;;
+  esac
+done
+
+if [[ -z "$BROWSER" ]]; then
+  BROWSER="1"
+fi
+
+BROWSER_OPEN_CMD=""
+if [[ "$BROWSER" == "1" ]]; then
+  if command -v open >/dev/null 2>&1; then
+    BROWSER_OPEN_CMD="open"
+  elif command -v xdg-open >/dev/null 2>&1; then
+    BROWSER_OPEN_CMD="xdg-open"
+  elif command -v start >/dev/null 2>&1; then
+    BROWSER_OPEN_CMD="start"
+  fi
+fi
+
+if [[ -z "$LANG" ]]; then
+  SYSLANG="${LANG:-${LC_ALL:-${LANG:-}}}"
+  case "$SYSLANG" in
+    zh*|zh-CN|zh-TW|zh-HK|zh-SG) LANG="zh" ;;
+    ja*|ja-JP)                     LANG="ja" ;;
+    *)                              LANG="en" ;;
+  esac
+fi
+
+echo -e "${CYAN}Language: ${LANG}${NC}"
+
+need_setup=false
+
+if [[ ! -d ".venv" ]]; then
+  echo -e "${CYAN}Creating virtual environment...${NC}"
+  python3 -m venv .venv
+  need_setup=true
+fi
+
+# Always use the venv-local python/vigil, never a global install.  The source
+# directory comes first so a copied project cannot accidentally start a stale
+# editable installation from another worktree.
+PY="./.venv/bin/python"
+VIGIL="./.venv/bin/vigil"
+export PATH="$SCRIPT_DIR/.venv/bin:$PATH"
+export PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
+# A headless process can block on macOS Keychain authorization. VIGIL's
+# encrypted local vault is owner-readable only and avoids that startup block.
+export PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring"
+
+if ! "$PY" -c "from pathlib import Path; import vigil; assert Path(vigil.__file__).resolve().is_relative_to(Path.cwd())" 2>/dev/null; then
+  echo -e "${CYAN}Installing VIGIL into the virtual environment...${NC}"
+  "$PY" -m pip install -e ".[tests]" -q 2>&1 | tail -5 || true
+  need_setup=true
+fi
+
+DEMESNE="${HOME}/.local/share/vigil"
+if [[ ! -d "${DEMESNE}/hearth" ]]; then
+  echo -e "${CYAN}First run detected — building the VIGIL demesne...${NC}"
+  need_setup=true
+fi
+
+if [[ "$need_setup" == "true" ]]; then
+  echo -e "${CYAN}Running Vigil bootstrap...${NC}"
+  "$VIGIL" env setup --yes || {
+    echo -e "${RED}Bootstrap failed — check logs above.${NC}"
+    exit 1
+  }
+fi
+
+PIDFILE="/tmp/vigil-web-${PORT}.pid"
+CAPABILITY_FILE="${DEMESNE}/hearth/dashboard-capability.url"
+if [[ -f "$PIDFILE" ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+  echo -e "${YELLOW}VIGIL already running on port ${PORT}.${NC}"
+  if [[ -s "$CAPABILITY_FILE" ]]; then
+    URL="$(head -n 1 "$CAPABILITY_FILE")"
+    if [[ "$URL" != "http://${HOST}:${PORT}/?token="* ]]; then
+      echo -e "${RED}The owner URL belongs to a different dashboard instance. Stop and restart this port to create a fresh capability.${NC}"
+      exit 1
+    fi
+    echo -e "${GREEN}Opening the authenticated dashboard URL.${NC}"
+    if [[ "$BROWSER" == "1" ]] && [[ -n "$BROWSER_OPEN_CMD" ]]; then
+      "$BROWSER_OPEN_CMD" "$URL" 2>/dev/null || true
+    else
+      echo -e "${GREEN}${URL}${NC}"
+    fi
+  else
+    echo -e "${RED}The running dashboard did not expose its owner URL. Stop it and run this script again.${NC}"
+    exit 1
+  fi
+  exit 0
+fi
+
+rm -f "$CAPABILITY_FILE"
+echo -e "${GREEN}Starting VIGIL with localhost-only access.${NC}"
+
+cleanup() {
+  if [[ -f "$PIDFILE" ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    kill "$(cat "$PIDFILE")" 2>/dev/null || true
+  fi
+  rm -f "$PIDFILE"
+}
+trap cleanup EXIT
+
+nohup "$VIGIL" web --host "$HOST" --port "$PORT" --lang "$LANG" --no-browser > /tmp/vigil-web.log 2>&1 &
+echo $! > "$PIDFILE"
+
+sleep 1.2
+
+if ! kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+  echo -e "${RED}Failed to start. See /tmp/vigil-web.log${NC}"
+  cat /tmp/vigil-web.log
+  exit 1
+fi
+
+for _ in {1..30}; do
+  if [[ -s "$CAPABILITY_FILE" ]]; then
+    break
+  fi
+  sleep 0.2
+done
+
+if [[ ! -s "$CAPABILITY_FILE" ]]; then
+  echo -e "${RED}Dashboard started but did not create its owner URL. See /tmp/vigil-web.log${NC}"
+  exit 1
+fi
+
+URL="$(head -n 1 "$CAPABILITY_FILE")"
+echo -e "${GREEN}Dashboard ready. Opening the authenticated localhost URL.${NC}"
+
+if [[ "$BROWSER" == "1" ]] && [[ -n "$BROWSER_OPEN_CMD" ]]; then
+  "$BROWSER_OPEN_CMD" "$URL" 2>/dev/null || true
+else
+  echo -e "${GREEN}${URL}${NC}"
+fi
+
+wait "$(cat "$PIDFILE")"
