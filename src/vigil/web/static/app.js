@@ -2124,6 +2124,12 @@ function renderGovernance() {
   });
 }
 
+// --- Permissions ------------------------------------------------------------
+// The permission center is rebuilt around one rule: the server snapshot is the
+// only source of truth. Load renders it, edits stay local until "apply", and a
+// successful apply re-renders from the response so the UI can never drift from
+// what the executor is actually enforcing.
+
 async function loadPermissions() {
   if (!cfgData || permissionsLoaded) return;
   try {
@@ -2137,6 +2143,22 @@ async function loadPermissions() {
 }
 
 let lastPermData = null;
+
+function selectedPermissionMode() {
+  return $("permModes").querySelector(".perm-mode-btn.active")?.dataset.mode
+    || (lastPermData && lastPermData.mode) || "policy";
+}
+
+function collectSandboxOverrides() {
+  return {
+    network_deny: $("permNetDeny").checked,
+    allow_destructive: $("permAllowDestructive").checked,
+    allow_chaining: $("permAllowChaining").checked,
+    allow_workspace_escape: $("permAllowWorkspaceEscape").checked,
+    timeout_seconds: num($("permTimeout").value, 30),
+  };
+}
+
 function renderPermissions(data) {
   if (!data) return;
   lastPermData = data;
@@ -2201,17 +2223,21 @@ function renderToolToggles(catalog, enabled) {
     field.appendChild(label);
     grid.appendChild(field);
   });
-  renderToolsCount(catalog.length, granted);
-  const grantAllBtn = $("toolsGrantAll");
-  const clearAllBtn = $("toolsClearAll");
-  if (grantAllBtn) grantAllBtn.disabled = granted === catalog.length;
-  if (clearAllBtn) clearAllBtn.disabled = granted === 0;
+  syncToolsToolbar(catalog.length, granted);
 }
 
-function renderToolsCount(total, granted) {
+function countGrantedTools() {
+  const inputs = document.querySelectorAll("#permToolsGrid input[data-tool]");
+  return { total: inputs.length, granted: Array.from(inputs).filter((el) => el.checked).length };
+}
+
+function syncToolsToolbar(total, granted) {
   const el = $("permToolsCount");
-  if (!el) return;
-  el.textContent = `${t("tools_granted")}: ${granted} / ${total}`;
+  if (el) el.textContent = `${t("tools_granted")}: ${granted} / ${total}`;
+  const grantAllBtn = $("toolsGrantAll");
+  const clearAllBtn = $("toolsClearAll");
+  if (grantAllBtn) grantAllBtn.disabled = granted === total;
+  if (clearAllBtn) clearAllBtn.disabled = granted === 0;
 }
 
 $("permToolsGrid").addEventListener("change", (e) => {
@@ -2223,14 +2249,8 @@ $("permToolsGrid").addEventListener("change", (e) => {
       state.textContent = input.checked ? t("tools_granted") : t("tools_denied");
     }
   }
-  const grid = $("permToolsGrid");
-  const inputs = grid.querySelectorAll("input[data-tool]");
-  const granted = grid.querySelectorAll("input[data-tool]:checked").length;
-  renderToolsCount(inputs.length, granted);
-  const grantAllBtn = $("toolsGrantAll");
-  const clearAllBtn = $("toolsClearAll");
-  if (grantAllBtn) grantAllBtn.disabled = granted === inputs.length;
-  if (clearAllBtn) clearAllBtn.disabled = granted === 0;
+  const { total, granted } = countGrantedTools();
+  syncToolsToolbar(total, granted);
 });
 
 $("toolsGrantAll")?.addEventListener("click", () => {
@@ -2244,25 +2264,21 @@ $("toolsClearAll")?.addEventListener("click", () => {
 });
 
 $("savePermissions").addEventListener("click", async () => {
-  const mode = $("permModes").querySelector(".perm-mode-btn.active")?.dataset.mode
-    || (lastPermData && lastPermData.mode) || "policy";
-  const overrides = {
-    network_deny: $("permNetDeny").checked,
-    allow_destructive: $("permAllowDestructive").checked,
-    allow_chaining: $("permAllowChaining").checked,
-    allow_workspace_escape: $("permAllowWorkspaceEscape").checked,
-    timeout_seconds: num($("permTimeout").value, 30),
-  };
   // An empty grid means the catalog never loaded; sending [] would disable
   // every tool, so omit the selection and keep the current grants instead.
   const toolInputs = document.querySelectorAll("#permToolsGrid input[data-tool]");
   const tools = toolInputs.length
     ? Array.from(toolInputs).filter((el) => el.checked).map((el) => el.dataset.tool)
     : null;
+  const payload = {
+    mode: selectedPermissionMode(),
+    overrides: collectSandboxOverrides(),
+    tools,
+  };
   const post = () => fetch("/api/permissions", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ mode, overrides, tools }),
+    body: JSON.stringify(payload),
   });
   $("savePermissions").disabled = true;
   try {
@@ -2904,12 +2920,17 @@ const TOOL_COPY = {
     kill: { label: "cancel background work", description: "terminate a running background deed" },
     read: { label: "read files", description: "read files inside the workspace" },
     edit: { label: "edit files", description: "create and modify files inside the workspace" },
+    coding_edit: { label: "apply code changes", description: "apply reviewed code changes inside a coding engagement" },
+    coding_test: { label: "run declared tests", description: "run verification commands declared in the coding manifest" },
     speak: { label: "send messages", description: "reply through the active channel" },
     draft_letter: { label: "send letters", description: "compose and send a Threshold letter" },
     remember: { label: "remember experiences", description: "persist a fact or experience to memory" },
     schedule: { label: "schedule tasks", description: "register a delayed task (vow)" },
     spawn_savant: { label: "spawn savants", description: "dispatch a specialist savant agent" },
+    delegate_specialist: { label: "delegate to specialist", description: "run a bounded VIGIL product specialist task" },
     spawn_deed: { label: "spawn background work", description: "start a background execution task" },
+    sleep: { label: "sleep now", description: "start VIGIL's sleep/consolidation cycle" },
+    withhold_reply: { label: "stay silent", description: "deliberately not answer an inbound message" },
   },
   zh: {
     shell: { label: "Shell \u547d\u4ee4", description: "\u5728\u5de5\u4f5c\u533a\u6267\u884c Shell \u547d\u4ee4" },
@@ -2917,12 +2938,17 @@ const TOOL_COPY = {
     kill: { label: "\u53d6\u6d88\u540e\u53f0\u5de5\u4f5c", description: "\u7ec8\u6b62\u6b63\u5728\u8fd0\u884c\u7684\u540e\u53f0\u4efb\u52a1" },
     read: { label: "\u8bfb\u53d6\u6587\u4ef6", description: "\u8bfb\u53d6\u5de5\u4f5c\u533a\u4e2d\u7684\u6587\u4ef6" },
     edit: { label: "\u7f16\u8f91\u6587\u4ef6", description: "\u5728\u5de5\u4f5c\u533a\u521b\u5efa\u548c\u4fee\u6539\u6587\u4ef6" },
+    coding_edit: { label: "\u5e94\u7528\u4ee3\u7801\u66f4\u6539", description: "\u5728\u7f16\u7801\u4efb\u52a1\u4e2d\u5e94\u7528\u5df2\u5ba1\u6838\u7684\u4ee3\u7801\u66f4\u6539" },
+    coding_test: { label: "\u8fd0\u884c\u58f0\u660e\u7684\u6d4b\u8bd5", description: "\u8fd0\u884c\u7f16\u7801\u6e05\u5355\u58f0\u660e\u7684\u9a8c\u8bc1\u547d\u4ee4" },
     speak: { label: "\u53d1\u9001\u6d88\u606f", description: "\u901a\u8fc7\u5f53\u524d\u9891\u9053\u56de\u590d" },
     draft_letter: { label: "\u53d1\u9001\u4fe1\u4ef6", description: "\u64b0\u5199\u5e76\u53d1\u9001 Threshold \u4fe1\u4ef6" },
     remember: { label: "\u8bb0\u5fc6\u7ecf\u9a8c", description: "\u5c06\u4e8b\u5b9e\u6216\u7ecf\u9a8c\u4fdd\u5b58\u5230\u8bb0\u5fc6\u4e2d" },
     schedule: { label: "\u5b89\u6392\u4efb\u52a1", description: "\u6ce8\u518c\u5ef6\u8fdf\u4efb\u52a1\uff08vow\uff09" },
     spawn_savant: { label: "\u542f\u52a8\u4e13\u5bb6\u4ee3\u7406", description: "\u6d3e\u9063\u4e13\u4e1a savant \u4ee3\u7406" },
+    delegate_specialist: { label: "\u59d4\u6d3e\u7ed9\u4e13\u5bb6", description: "\u8fd0\u884c\u6709\u754c\u7684 VIGIL \u4ea7\u54c1\u4e13\u5bb6\u4efb\u52a1" },
     spawn_deed: { label: "\u542f\u52a8\u540e\u53f0\u5de5\u4f5c", description: "\u542f\u52a8\u540e\u53f0\u6267\u884c\u4efb\u52a1" },
+    sleep: { label: "\u7acb\u5373\u4f11\u7720", description: "\u5f00\u59cb VIGIL \u7684\u7761\u7720/\u6574\u5408\u5468\u671f" },
+    withhold_reply: { label: "\u4fdd\u6301\u6c89\u9ed8", description: "\u6709\u610f\u4e0d\u56de\u590d\u6765\u4fe1\u6d88\u606f" },
   },
   ja: {
     shell: { label: "\u30b7\u30a7\u30eb\u30b3\u30de\u30f3\u30c9", description: "\u30ef\u30fc\u30af\u30b9\u30da\u30fc\u30b9\u5185\u3067\u30b7\u30a7\u30eb\u30b3\u30de\u30f3\u30c9\u3092\u5b9f\u884c" },
@@ -2930,12 +2956,17 @@ const TOOL_COPY = {
     kill: { label: "\u30d0\u30c3\u30af\u30b0\u30e9\u30a6\u30f3\u30c9\u4f5c\u696d\u3092\u30ad\u30e3\u30f3\u30bb\u30eb", description: "\u5b9f\u884c\u4e2d\u306e\u30d0\u30c3\u30af\u30b0\u30e9\u30a6\u30f3\u30c9\u30bf\u30b9\u30af\u3092\u7d42\u4e86" },
     read: { label: "\u30d5\u30a1\u30a4\u30eb\u3092\u8aad\u3080", description: "\u30ef\u30fc\u30af\u30b9\u30da\u30fc\u30b9\u5185\u306e\u30d5\u30a1\u30a4\u30eb\u3092\u8aad\u3080" },
     edit: { label: "\u30d5\u30a1\u30a4\u30eb\u3092\u7de8\u96c6", description: "\u30ef\u30fc\u30af\u30b9\u30da\u30fc\u30b9\u5185\u3067\u30d5\u30a1\u30a4\u30eb\u3092\u4f5c\u6210\u30fb\u5909\u66f4" },
+    coding_edit: { label: "\u30b3\u30fc\u30c9\u5909\u66f4\u3092\u9069\u7528", description: "\u30b3\u30fc\u30c7\u30a3\u30f3\u30b0\u30bf\u30b9\u30af\u5185\u3067\u30ec\u30d3\u30e5\u30fc\u6e08\u307f\u306e\u30b3\u30fc\u30c9\u5909\u66f4\u3092\u9069\u7528" },
+    coding_test: { label: "\u5ba3\u8a00\u3055\u308c\u305f\u30c6\u30b9\u30c8\u3092\u5b9f\u884c", description: "\u30b3\u30fc\u30c7\u30a3\u30f3\u30b0\u30de\u30cb\u30d5\u30a7\u30b9\u30c8\u3067\u5ba3\u8a00\u3055\u308c\u305f\u691c\u8a3c\u30b3\u30de\u30f3\u30c9\u3092\u5b9f\u884c" },
     speak: { label: "\u30e1\u30c3\u30bb\u30fc\u30b8\u3092\u9001\u308b", description: "\u73fe\u5728\u306e\u30c1\u30e3\u30f3\u30cd\u30eb\u3092\u901a\u3058\u3066\u8fd4\u4fe1" },
     draft_letter: { label: "\u30ec\u30bf\u30fc\u3092\u9001\u308b", description: "Threshold \u30ec\u30bf\u30fc\u3092\u4f5c\u6210\u3057\u3066\u9001\u4fe1" },
     remember: { label: "\u7d4c\u9a13\u3092\u8a18\u61b6", description: "\u4e8b\u5b9f\u3084\u7d4c\u9a13\u3092\u30e1\u30e2\u30ea\u30fc\u306b\u4fdd\u5b58" },
     schedule: { label: "\u30bf\u30b9\u30af\u3092\u4e88\u7d04", description: "\u9045\u5ef6\u30bf\u30b9\u30af\uff08vow\uff09\u3092\u767b\u9332" },
     spawn_savant: { label: "\u5c02\u9580\u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u3092\u8d77\u52d5", description: "\u5c02\u9580\u306e savant \u30a8\u30fc\u30b8\u30a7\u30f3\u30c8\u3092\u6d3e\u9063" },
+    delegate_specialist: { label: "\u5c02\u9580\u5bb6\u306b\u59d4\u8a72", description: "\u5883\u754c\u4ed8\u3051\u3055\u308c\u305f VIGIL \u88fd\u54c1\u5c02\u9580\u30bf\u30b9\u30af\u3092\u5b9f\u884c" },
     spawn_deed: { label: "\u30d0\u30c3\u30af\u30b0\u30e9\u30a6\u30f3\u30c9\u4f5c\u696d\u3092\u8d77\u52d5", description: "\u30d0\u30c3\u30af\u30b0\u30e9\u30a6\u30f3\u30c9\u5b9f\u884c\u30bf\u30b9\u30af\u3092\u958b\u59cb" },
+    sleep: { label: "\u4eca\u3059\u304f\u7760\u7720", description: "VIGIL \u306e\u7760\u7720/\u6574\u7406\u30b5\u30a4\u30af\u30eb\u3092\u958b\u59cb" },
+    withhold_reply: { label: "\u8fd4\u4fe1\u3057\u306a\u3044", description: "\u53d7\u4fe1\u30e1\u30c3\u30bb\u30fc\u30b8\u306b\u610f\u56f3\u7684\u306b\u8fd4\u4fe1\u3057\u306a\u3044" },
   },
 };
 function syncModelModeUI(){

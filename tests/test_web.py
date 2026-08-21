@@ -347,6 +347,11 @@ def _free_port() -> int:
     return port
 
 
+def _permissions_url(web_server) -> str:
+    url, _ = web_server
+    return url + "api/permissions"
+
+
 @pytest.fixture
 def web_server(demesne):
     cfg = _cfg_for(demesne)
@@ -617,6 +622,43 @@ class TestDashboardServer:
         r = httpx.post(url + "api/permissions", json={"mode": "nonsense"})
         assert r.status_code == 400
 
+    def test_api_permissions_rejects_empty_payload(self, web_server):
+        """A save that changes nothing must be refused, not silently ignored."""
+        r = httpx.post(_permissions_url(web_server), json={})
+        assert r.status_code == 400
+
+    def test_api_permissions_rejects_unknown_override_key(self, web_server):
+        r = httpx.post(
+            _permissions_url(web_server),
+            json={"overrides": {"allow_nuclear_launch": True}},
+        )
+        assert r.status_code == 400
+
+    def test_api_permissions_rejects_non_boolean_override(self, web_server):
+        r = httpx.post(
+            _permissions_url(web_server),
+            json={"overrides": {"network_deny": "yes"}},
+        )
+        assert r.status_code == 400
+
+    def test_api_permissions_rejects_invalid_timeout(self, web_server):
+        for bad in (0, -5, "forever"):
+            r = httpx.post(
+                _permissions_url(web_server),
+                json={"overrides": {"timeout_seconds": bad}},
+            )
+            assert r.status_code == 400
+
+    def test_api_permissions_snapshot_reports_effective_sandbox(self, web_server):
+        """The snapshot merges stored overrides over the shipped defaults."""
+        url, rt = web_server
+        rt._cfg.set_sandbox_override("network_deny", False)
+        data = httpx.get(_permissions_url(web_server)).json()
+        sb = data["sandbox_overrides"]
+        assert sb["network_deny"] is False
+        assert sb["timeout_seconds"] == 30.0
+        assert data["valid_modes"] == ["policy", "auto", "god"]
+
     def test_api_permissions_persist_to_config_file(self, web_server):
         """Loosened permissions must survive a dashboard restart."""
         from types import SimpleNamespace
@@ -683,7 +725,7 @@ class TestDashboardServer:
         for lang, table in TRANSLATIONS.items():
             assert "session_invalid_banner" in table, f"missing session_invalid_banner in {lang}"
 
-    def test_core_runtime_boots_executor_with_configured_permission_mode(tmp_path):
+    def test_core_runtime_boots_executor_with_configured_permission_mode(self, tmp_path):
         """A persisted permissive mode must be active right after boot."""
         from vigil.cli import _build_core_runtime
 

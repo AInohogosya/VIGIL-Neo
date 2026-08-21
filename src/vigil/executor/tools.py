@@ -23,10 +23,13 @@ TOOL_GROUPS: dict[str, str] = {
     "shell": "system",
     "git": "system",
     "kill": "system",
+    "coding_test": "system",
     "read": "files",
     "edit": "files",
+    "coding_edit": "files",
     "speak": "messaging",
     "draft_letter": "messaging",
+    "withhold_reply": "messaging",
     "remember": "memory",
     "schedule": "cognition",
     "spawn_savant": "cognition",
@@ -41,6 +44,8 @@ TOOL_LABELS: dict[str, str] = {
     "kill": "cancel background work",
     "read": "read files",
     "edit": "edit files",
+    "coding_edit": "apply code changes",
+    "coding_test": "run declared tests",
     "speak": "send messages",
     "draft_letter": "send letters",
     "remember": "remember experiences",
@@ -49,6 +54,7 @@ TOOL_LABELS: dict[str, str] = {
     "delegate_specialist": "delegate to specialist",
     "spawn_deed": "spawn background work",
     "sleep": "sleep now",
+    "withhold_reply": "stay silent",
 }
 
 TOOL_DESCRIPTIONS: dict[str, str] = {
@@ -57,6 +63,8 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "kill": "terminate a running background deed",
     "read": "read files inside the workspace",
     "edit": "create and modify files inside the workspace",
+    "coding_edit": "apply reviewed code changes inside a coding engagement",
+    "coding_test": "run verification commands declared in the coding manifest",
     "speak": "reply through the active channel",
     "draft_letter": "compose and send a Threshold letter",
     "remember": "persist a fact or experience to memory",
@@ -65,6 +73,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "delegate_specialist": "run a bounded VIGIL product specialist task",
     "spawn_deed": "start a background execution task",
     "sleep": "start VIGIL's sleep/consolidation cycle",
+    "withhold_reply": "deliberately not answer an inbound message",
 }
 
 GROUP_LABELS: dict[str, str] = {

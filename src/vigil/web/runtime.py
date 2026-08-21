@@ -1853,51 +1853,68 @@ class WebRuntime:
             executor = getattr(core, "executor", None) if core is not None else None
         return executor
 
-    def get_permissions(self) -> dict[str, Any]:
-        cfg = self._cfg
+    # --- permissions ----------------------------------------------------------
+    def _live_mode(self) -> str:
+        """The mode the shared executor is actually enforcing right now."""
         executor = self._executor()
-        mode = (
-            executor.current_mode()
-            if executor is not None and hasattr(executor, "current_mode")
-            else cfg.permission_mode
+        if executor is not None and hasattr(executor, "current_mode"):
+            try:
+                return str(executor.current_mode())
+            except Exception:  # noqa: BLE001
+                pass
+        return self._cfg.permission_mode
+
+    def get_permissions(self) -> dict[str, Any]:
+        from vigil.web.permissions import build_snapshot
+
+        return build_snapshot(
+            mode=self._live_mode(),
+            catalog=self.tool_catalog(),
+            enabled=self.tools_enabled(),
+            stored_overrides=self._cfg.sandbox_overrides(),
         )
-        return {
-            "mode": mode,
-            "valid_modes": ["policy", "auto", "god"],
-            "sandbox_overrides": cfg.sandbox_overrides(),
-            "tools": {
-                "catalog": self.tool_catalog(),
-                "enabled": sorted(self.tools_enabled()),
-            },
-            "description": {
-                "policy": "HIGH/CRITICAL acts require explicit operator approval (default)",
-                "auto": "HIGH acts auto-approved, CRITICAL requires named channel",
-                "god": "all acts approved without operator consent",
-            },
-        }
 
     def set_permission_mode(
         self,
-        mode: str,
-        overrides: dict[str, Any] | None = None,
+        mode: Any = None,
+        overrides: Any = None,
         tools: list[str] | None = None,
     ) -> dict[str, Any]:
+        """Apply a permission change atomically and persist it exactly once.
+
+        Every field is validated before any live state is touched, so a
+        rejected request cannot leave a half-applied policy behind.
+        """
+        from vigil.executor.tools import normalize_tools
+        from vigil.web.permissions import (
+            PermissionRequestError,
+            normalize_mode,
+            normalize_overrides,
+        )
+
+        wanted_mode = normalize_mode(mode)
+        clean_overrides = normalize_overrides(overrides)
+        clean_tools = normalize_tools(tools) if tools is not None else None
+        if not wanted_mode and not clean_overrides and clean_tools is None:
+            raise PermissionRequestError(
+                "nothing to update: provide mode, overrides, or tools"
+            )
         executor = self._executor()
         if executor is None:
             raise RuntimeError("no executor available")
-        executor.set_mode(mode)
         cfg = self._cfg
-        cfg.set_permission_mode(mode)
-        if overrides is not None:
-            for key, value in overrides.items():
-                cfg.set_sandbox_override(key, value)
+        if wanted_mode:
+            executor.set_mode(wanted_mode)
+            cfg.set_permission_mode(wanted_mode)
+        for key, value in clean_overrides.items():
+            cfg.set_sandbox_override(key, value)
         # Persist before applying so a dashboard restart cannot silently
         # revert the operator's decision to the strict defaults.
         self._persist_config()
-        if hasattr(executor, "apply_sandbox_overrides"):
+        if clean_overrides and hasattr(executor, "apply_sandbox_overrides"):
             executor.apply_sandbox_overrides(cfg.sandbox_overrides())
-        if tools is not None:
-            self.set_tools(tools)
+        if clean_tools is not None:
+            self.set_tools(sorted(clean_tools))
         return self.get_permissions()
 
     def _persist_config(self) -> None:

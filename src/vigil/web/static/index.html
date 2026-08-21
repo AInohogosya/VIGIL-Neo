@@ -456,7 +456,43 @@
 
         <section class="settings-section" id="permissions">
           <div class="section-heading"><div><div class="eyebrow" data-i18n="section_04">04 / SAFETY</div><h2 data-i18n="permissions_title">Keep VIGIL safe</h2><p data-i18n="permissions_subtitle">Policy mode is recommended for new users. You can always review actions before they run.</p></div></div>
-          <div class="permission-card"><div class="perm-section" id="permModeSection"><div class="perm-label" data-i18n="perm_mode_label">permission mode</div><div class="perm-modes" id="permModes"><button class="perm-mode-btn" data-mode="policy" data-i18n="mode_policy">policy</button><button class="perm-mode-btn" data-mode="auto" data-i18n="mode_auto">auto</button><button class="perm-mode-btn" data-mode="god" data-i18n="mode_god">god</button></div><p class="perm-desc" id="permModeDesc">–</p></div><div class="perm-section" id="permSandboxSection"><div class="perm-label" data-i18n="sandbox_overrides">sandbox overrides</div><div class="perm-grid" id="permSandboxGrid"><div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permNetDeny" checked><span data-i18n="deny_network">deny network</span></label></div><div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowDestructive"><span data-i18n="allow_destructive">allow destructive commands</span></label></div><div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowChaining"><span data-i18n="allow_chaining">allow command chaining</span></label></div><div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowWorkspaceEscape"><span data-i18n="allow_escape">allow workspace escape</span></label></div><div class="perm-field"><label data-i18n="timeout_seconds">timeout (seconds)</label><input type="number" step="1" min="1" id="permTimeout"></div></div></div><div class="perm-section" id="permToolsSection"><div class="perm-label" data-i18n="tools_label">tool access</div><p class="perm-desc" data-i18n="tools_hint">Grant or deny VIGIL access to each tool, per basic function — shell commands, file edits, messaging, and more. Tools without access are refused on every surface.</p><div class="perm-tools-bar"><span class="perm-tools-count" id="permToolsCount">–</span><span class="perm-tools-actions"><button type="button" class="perm-mini-btn" id="toolsGrantAll" data-i18n="tools_grant_all">grant all</button><button type="button" class="perm-mini-btn" id="toolsClearAll" data-i18n="tools_clear_all">clear all</button></span></div><div class="perm-grid" id="permToolsGrid"></div></div><div class="perm-actions"><button class="primary-btn" id="savePermissions" data-i18n="apply_permissions">apply permissions</button><span class="save-status" id="permSaveStatus"></span></div></div>
+          <div class="permission-card">
+            <div class="perm-section" id="permModeSection">
+              <div class="perm-label" data-i18n="perm_mode_label">permission mode</div>
+              <div class="perm-modes" id="permModes" role="radiogroup" aria-label="permission mode">
+                <button type="button" class="perm-mode-btn" data-mode="policy" data-i18n="mode_policy" aria-pressed="false">policy</button>
+                <button type="button" class="perm-mode-btn" data-mode="auto" data-i18n="mode_auto" aria-pressed="false">auto</button>
+                <button type="button" class="perm-mode-btn" data-mode="god" data-i18n="mode_god" aria-pressed="false">god</button>
+              </div>
+              <p class="perm-desc" id="permModeDesc">–</p>
+            </div>
+            <div class="perm-section" id="permSandboxSection">
+              <div class="perm-label" data-i18n="sandbox_overrides">sandbox overrides</div>
+              <div class="perm-grid" id="permSandboxGrid">
+                <div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permNetDeny" checked><span data-i18n="deny_network">deny network</span></label></div>
+                <div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowDestructive"><span data-i18n="allow_destructive">allow destructive commands</span></label></div>
+                <div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowChaining"><span data-i18n="allow_chaining">allow command chaining</span></label></div>
+                <div class="perm-field"><label class="perm-toggle-label"><input type="checkbox" id="permAllowWorkspaceEscape"><span data-i18n="allow_escape">allow workspace escape</span></label></div>
+                <div class="perm-field"><label data-i18n="timeout_seconds">timeout (seconds)</label><input type="number" step="1" min="1" id="permTimeout"></div>
+              </div>
+            </div>
+            <div class="perm-section" id="permToolsSection">
+              <div class="perm-label" data-i18n="tools_label">tool access</div>
+              <p class="perm-desc" data-i18n="tools_hint">Grant or deny VIGIL access to each tool, per basic function — shell commands, file edits, messaging, and more. Tools without access are refused on every surface.</p>
+              <div class="perm-tools-bar">
+                <span class="perm-tools-count" id="permToolsCount">–</span>
+                <span class="perm-tools-actions">
+                  <button type="button" class="perm-mini-btn" id="toolsGrantAll" data-i18n="tools_grant_all">grant all</button>
+                  <button type="button" class="perm-mini-btn" id="toolsClearAll" data-i18n="tools_clear_all">clear all</button>
+                </span>
+              </div>
+              <div class="perm-grid" id="permToolsGrid"></div>
+            </div>
+            <div class="perm-actions">
+              <button class="primary-btn" id="savePermissions" data-i18n="apply_permissions">apply permissions</button>
+              <span class="save-status" id="permSaveStatus" role="status" aria-live="polite"></span>
+            </div>
+          </div>
         </section>
 
         <section class="settings-section" id="notifications">

@@ -343,19 +343,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._json({"ok": True, "lang": self.server.runtime.lang})
       if path == "/api/permissions":
         try:
-          mode = str(body.get("mode", ""))
-          overrides = body.get("overrides")
-          tools = body.get("tools")
-          if mode or tools is not None:
-            result = self.server.runtime.set_permission_mode(mode, overrides, tools=tools)
-            self.server.runtime.hub.emit({"type": "state.sync"})
-            return self._json({"ok": True, "permissions": result})
-          return self._json({"ok": True})
+          result = self.server.runtime.set_permission_mode(
+            body.get("mode"), body.get("overrides"), tools=body.get("tools")
+          )
         except ValueError as exc:
           return self._json({"error": str(exc)}, status=400)
+        except RuntimeError as exc:
+          return self._json({"error": str(exc)}, status=503)
         except Exception:  # noqa: BLE001
           log.exception("permissions POST failed")
           return self._json({"error": "permission update failed"}, status=500)
+        self.server.runtime.hub.emit({"type": "state.sync"})
+        return self._json({"ok": True, "permissions": result})
       if path == "/api/bind":
         try:
           result = self.server.runtime.bind_model(
