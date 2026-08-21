@@ -1014,6 +1014,46 @@ def test_dashboard_default_capability_token_and_headers(demesne):
         server.server_close()
 
 
+def test_unauthorized_post_drains_body_so_keepalive_survives(demesne):
+    """A 401 to a POST must consume the request body; an undrained body
+    poisons the pooled keep-alive socket and every later request on it
+    fails as a network error ("connection to VIGIL lost")."""
+    from types import SimpleNamespace
+
+    cfg = _cfg_for(demesne)
+    rt = WebRuntime(cfg, secrets=SecretStore(backend=None, fallback_dir=demesne / "vault"))
+
+    class FakeExecutor:
+        def __init__(self) -> None:
+            self.mode = "policy"
+
+        def current_mode(self) -> str:
+            return self.mode
+
+        def set_mode(self, mode: str) -> None:
+            self.mode = mode
+
+        def apply_sandbox_overrides(self, overrides: dict) -> None:
+            pass
+
+    rt._runtime = SimpleNamespace(core=SimpleNamespace(executor=FakeExecutor()))
+    port = _free_port()
+    server = DashboardServer(("127.0.0.1", port), rt)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+    thread.start()
+    try:
+        with httpx.Client(base_url=f"http://127.0.0.1:{port}/", timeout=5.0) as client:
+            first = client.post("/api/permissions", json={"mode": "god", "overrides": {"network_deny": False}})
+            assert first.status_code == 401
+            second = client.post("/api/permissions", json={"mode": "auto"})
+            assert second.status_code == 401
+            allowed = client.post(f"/api/permissions?token={server.auth_token}", json={"mode": "auto"})
+            assert allowed.status_code == 200
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_dashboard_rejects_malformed_pause_and_language_payloads(web_server):
     url, _ = web_server
     for payload in ({}, {"paused": "false"}, {"paused": 0}):

@@ -216,12 +216,28 @@ class DashboardHandler(BaseHTTPRequestHandler):
       log.exception("web GET %s failed", path)
       return self._json({"error": "internal server error"}, status=500)
 
+  def _drain_body(self) -> None:
+    """Consume an unread request body so keep-alive stays in sync.
+
+    Responding to a POST before draining its body leaves those bytes in the
+    socket; the next request on the pooled connection then parses them as a
+    request line and the browser sees cascading connection failures.
+    """
+    try:
+      length = int(self.headers.get("Content-Length", 0))
+    except ValueError:
+      length = 0
+    if 0 < length <= MAX_JSON_BODY_BYTES:
+      self.rfile.read(length)
+
   def do_POST(self) -> None:  # noqa: N802
     path = urlparse(self.path).path
     try:
       if self.server.webhook_only and path not in {"/webhook/whatsapp", "/webhook/wechat"}:
+        self._drain_body()
         return self._json({"error": "webhook endpoint not found"}, status=404)
       if path.startswith("/api/") and not self._dashboard_authorized():
+        self._drain_body()
         return self._json({"error": "unauthorized"}, status=401)
       if path == "/webhook/whatsapp":
         return self._run_async_webhook(self._webhook_whatsapp_receive())
@@ -396,6 +412,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     path = urlparse(self.path).path
     try:
       if path.startswith("/api/") and not self._api_authorized():
+        self._drain_body()
         return self._json({"error": "unauthorized"}, status=401)
       parts = path.split("/")
       if len(parts) == 4 and parts[1] == "api" and parts[2] == "secrets":
