@@ -98,6 +98,29 @@ def test_cortex_accepts_structured_delegate_specialist_act() -> None:
     assert thought.acts[0].type == "delegate_specialist"
 
 
+def test_cortex_normalizes_single_edit_patch_list() -> None:
+    thought = Cortex._parse(
+        json.dumps(
+            {
+                "thought": "apply a minimal interface correction",
+                "reasoning": "the imported symbol is missing",
+                "acts": [
+                    {
+                        "type": "edit",
+                        "reason": "add the missing prompt constant",
+                        "params": {
+                            "path": "config.py",
+                            "patch": [{"old": "CONFIG = {", "new": "PROMPT = '>'\n\nCONFIG = {"}],
+                        },
+                    }
+                ],
+            }
+        )
+    )
+
+    assert thought.acts[0].params["patch"] == {"old": "CONFIG = {", "new": "PROMPT = '>'\n\nCONFIG = {"}
+
+
 def test_orchestrator_prompt_contains_definition_and_contract() -> None:
     prompt = orchestrator_instructions()
     assert "delegate_specialist" in prompt

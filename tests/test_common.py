@@ -145,6 +145,15 @@ class TestSchemas:
     def test_valid_act_passes(self):
         validate_act(Act(type="read", reason="to verify"))
 
+    def test_structured_python_replacement_passes(self):
+        validate_act(
+            Act(
+                type="edit",
+                reason="add the missing exported constant",
+                params={"path": "config.py", "patch": {"old": "CONFIG = {", "new": "PROMPT = '>'\n\nCONFIG = {"}},
+            )
+        )
+
     def test_loom_kinds_normative(self):
         assert "thought" in LOOM_KINDS
         assert "murmur" in LOOM_KINDS

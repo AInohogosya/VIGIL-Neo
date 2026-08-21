@@ -7,8 +7,10 @@ without changing the Executor's low-level adapters.
 
 from __future__ import annotations
 
+import fnmatch
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from vigil.agent.governance import CircuitBreaker, ImprovementGovernor, MemoryGovernor
@@ -38,6 +40,7 @@ from vigil.agent.models import (
     ToolRun,
     WorldState,
     new_domain_id,
+    parse_timestamp,
     stable_digest,
     utc_now,
 )
@@ -184,7 +187,7 @@ class GoalOrchestrator:
             target=target,
             parameter_digest=stable_digest(act.params),
             idempotency_key=self._idempotency_key(goal.id, plan.nodes[0].id, target, manifest.version),
-            grant_ref=self._grant_for(manifest.id),
+            grant_ref=self._grant_for(manifest.id, effect=manifest.effect, target=target),
             required_evidence_ids=required_evidence,
             requested_by=requested_by,
             expires_at=expires_at,
@@ -263,7 +266,16 @@ class GoalOrchestrator:
                 tool_run_id=started.id, evaluation_id=None,
             )
         try:
-            receipt = await self.executor.execute(act, autonomous=autonomous)
+            delegated_by = None
+            if intent.grant_ref:
+                grant = self.store.grant(intent.grant_ref)
+                if grant is not None and grant.approval_mode is ApprovalMode.AUTOMATIC:
+                    delegated_by = f"governed-grant:{grant.id}"
+            receipt = await self.executor.execute(
+                act,
+                autonomous=autonomous,
+                delegated_by=delegated_by,
+            )
         except Exception as exc:  # Executor normally converts errors to receipts; guard all adapters.
             receipt = Receipt(
                 receipt_id=new_domain_id("rct"), act=act, exit_code=1, risk_class=self.executor.risk_of(act),
@@ -393,19 +405,24 @@ class GoalOrchestrator:
         if act.type == "draft_letter":
             return ResourceRef(kind="message", locator=f"context:{str(act.params.get('context_key', 'default'))}")
         if act.type in {"read", "edit", "coding_edit"}:
-            return ResourceRef(kind="file", locator=str(act.params.get("path", "workspace:unknown")))
+            raw_path = str(act.params.get("path", "workspace:unknown"))
+            requested = Path(raw_path).expanduser()
+            target = requested if requested.is_absolute() else self.executor.workspace / requested
+            return ResourceRef(kind="file", locator=str(target.resolve()))
         if act.type == "coding_test":
-            return ResourceRef(kind="configured_command", locator=f"coding:{str(act.params.get('command_name', 'unknown'))}")
+            return ResourceRef(kind="configured_command", locator=f"workspace:{self.executor.workspace.resolve()}")
         if act.type == "git":
             return ResourceRef(kind="repository", locator=str(act.params.get("repo", "workspace:repository")))
         if act.type == "shell":
-            return ResourceRef(kind="sandbox_command", locator=f"digest:{stable_digest(act.params.get('command', ''))[:24]}")
+            return ResourceRef(kind="sandbox_command", locator=f"workspace:{self.executor.workspace.resolve()}")
         return ResourceRef(kind=act.type, locator=f"runtime:{act.type}")
 
-    def _grant_for(self, capability_id: str) -> str | None:
+    def _grant_for(self, capability_id: str, *, effect: Effect, target: ResourceRef) -> str | None:
         # A small set of private, non-destructive local capabilities may run
-        # automatically.  Everything else remains in HOLD until an explicit
-        # DelegationGrant is created through the approvals surface/API.
+        # automatically. All other effects need an explicit, durable operator
+        # grant. Select only grants whose capability, effect, target, validity,
+        # and revocation state match; PolicyEngine validates the full contract
+        # again immediately before execution.
         automatic = {
             "builtin.remember": "grant_builtin_remember",
             "builtin.schedule": "grant_builtin_schedule",
@@ -413,7 +430,23 @@ class GoalOrchestrator:
             "builtin.speak": "grant_builtin_speak",
             "builtin.draft_letter": "grant_builtin_draft_letter",
         }
-        return automatic.get(capability_id)
+        builtin = automatic.get(capability_id)
+        if builtin:
+            return builtin
+        now = datetime.now(UTC)
+        for grant in self.store.grants_for_owner(self.owner_id):
+            if grant.revoked_at is not None:
+                continue
+            if not (parse_timestamp(grant.valid_from) <= now <= parse_timestamp(grant.valid_until)):
+                continue
+            if effect not in grant.effects:
+                continue
+            if not any(fnmatch.fnmatch(capability_id, pattern) for pattern in grant.capability_patterns):
+                continue
+            if not any(fnmatch.fnmatch(target.locator, scope) for scope in grant.target_scope):
+                continue
+            return grant.id
+        return None
 
     def _ensure_builtin_grants(self) -> None:
         now = self._now_datetime()

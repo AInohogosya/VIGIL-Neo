@@ -51,6 +51,7 @@ RISK_OF_ACT: dict[str, str] = {
     "schedule": "LOW",
     "sleep": "LOW",
     "speak": "MEDIUM",
+    "withhold_reply": "LOW",
     "draft_letter": "MEDIUM",
     "spawn_savant": "MEDIUM",
     "delegate_specialist": "MEDIUM",
@@ -303,7 +304,28 @@ class Executor:
                 return "CRITICAL"
         return risk
 
-    async def execute(self, act: Act, *, autonomous: bool = False) -> Receipt:
+    def _enforce_coding_channel(self, act: Act) -> None:
+        """Keep code-affecting work inside the manifest-bound coding actions."""
+        if self._coding_guard is None:
+            return
+        if act.type in {"edit", "shell"}:
+            raise PermissionError(
+                "coding policy is active; use coding_edit for changes and coding_test for declared verification commands"
+            )
+        if act.type == "git":
+            operation = str(act.params.get("op") or act.params.get("command") or "").strip().split(maxsplit=1)[0]
+            if operation not in {"status", "log", "diff", "show"}:
+                raise PermissionError("coding policy is active; generic Git writes are not permitted")
+        if act.type == "spawn_savant" and str(act.params.get("kind", "")).strip().lower() in {"code", "seven"}:
+            raise PermissionError("coding policy is active; code artifacts must be applied through coding_edit")
+
+    async def execute(
+        self,
+        act: Act,
+        *,
+        autonomous: bool = False,
+        delegated_by: str | None = None,
+    ) -> Receipt:
         """Run one act, gate it, and persist a receipt."""
         risk = self.risk_of(act)
         receipt = Receipt(receipt_id=new_id("rct"), act=act, exit_code=0, risk_class=risk)
@@ -317,10 +339,11 @@ class Executor:
             autonomous=autonomous,
         )
         try:
-            if act.type not in self._enabled_tools:
+            if act.type not in self._enabled_tools and act.type != "withhold_reply":
                 raise ToolDisabledError(
                     f"act type {act.type!r} is disabled by the operator tool policy"
                 )
+            self._enforce_coding_channel(act)
             autonomy_state = self.autonomy_action_state(act) if autonomous else "interactive"
             if autonomy_state == "disabled":
                 raise ToolDisabledError(
@@ -331,18 +354,21 @@ class Executor:
                     str(act.params.get("command", "")),
                     Path(act.params["cwd"]) if act.params.get("cwd") else None,
                 )
-            # Every HIGH or CRITICAL external effect must be explicitly gated,
-            # regardless of whether it originated from an interactive turn or an
-            # unattended tick.  The v3 Intent/Policy layer is the primary
-            # authorization boundary; this remains the defensive last line for
-            # legacy direct Executor callers and prevents an interactive model
-            # turn from bypassing consent merely by omitting ``autonomous``.
-            requires_approval = risk in {"HIGH", "CRITICAL"} or (
-                autonomous and autonomy_state == "approval"
+            # A verified automatic DelegationGrant is passed only by the
+            # governed orchestrator after PolicyEngine has matched capability,
+            # effect, target, time window, and budget. It can satisfy the HIGH
+            # risk confirmation for its narrow scope, but CRITICAL operations
+            # always retain the named-channel gate.
+            if delegated_by is not None and not delegated_by.startswith("governed-grant:"):
+                raise PermissionError("invalid delegated execution provenance")
+            requires_approval = risk == "CRITICAL" or (
+                delegated_by is None and (risk == "HIGH" or (autonomous and autonomy_state == "approval"))
             )
             if requires_approval:
                 approval = await self.gate.request(act, risk)
                 receipt.approved_by = f"{approval.channel}:{approval.by}"
+            elif delegated_by is not None:
+                receipt.approved_by = delegated_by
             elif autonomous:
                 receipt.approved_by = "autonomy-policy:config"
             handler = getattr(self, f"_do_{act.type}", None)
@@ -497,6 +523,10 @@ class Executor:
             return {"output": "no speak sink bound; message dropped to receipt only"}
         message_id = await self._speak_sink(params)
         return {"output": message_id}
+
+    async def _do_withhold_reply(self, _params: dict) -> dict:
+        """Record a deliberate per-message decision not to send a reply."""
+        return {"output": "reply intentionally withheld"}
 
     async def _do_draft_letter(self, params: dict) -> dict:
         if self._letter_sink is None:

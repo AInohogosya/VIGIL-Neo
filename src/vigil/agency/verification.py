@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import fnmatch
 from pathlib import Path
 from typing import Any
 
+from vigil.agency.coding import WorktreeInspectionError, inspect_worktree
 from vigil.agency.models import VerificationEvaluation, VerificationStatus
 from vigil.agency.store import AgencyStore
 from vigil.agent.models import new_domain_id, stable_digest
@@ -62,28 +64,28 @@ class VerificationEngine:
         test_checks: list[dict[str, Any]],
     ) -> VerificationEvaluation:
         """Build a deterministic final review from a Git worktree and test receipts."""
-        changed: list[str] = []
-        diff_lines = 0
         try:
-            import subprocess
-
-            status = subprocess.run(
-                ["git", "-C", str(workspace), "status", "--porcelain"], capture_output=True, text=True, timeout=15
-            )
-            changed = [line[3:] for line in status.stdout.splitlines() if len(line) >= 4]
-            diff = subprocess.run(
-                ["git", "-C", str(workspace), "diff", "--no-ext-diff", "--unified=0"], capture_output=True, text=True, timeout=15
-            )
-            diff_lines = sum(1 for line in diff.stdout.splitlines() if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
-        except Exception as exc:  # noqa: BLE001
+            state = inspect_worktree(workspace)
+        except WorktreeInspectionError as exc:
             return self.evaluate(
-                engagement_id=engagement_id, claim="Coding change completion review",
-                checks=[{"name": "git_review", "status": "blocked", "reason": f"Unable to inspect Git state: {type(exc).__name__}"}],
-                evidence_ids=evidence_ids, remaining_uncertainty=("Final Git review could not run.",),
+                engagement_id=engagement_id,
+                claim="Coding change completion review",
+                checks=[
+                    {
+                        "name": "git_review",
+                        "status": "blocked",
+                        "reason": f"Unable to inspect Git state: {type(exc).__name__}",
+                    }
+                ],
+                evidence_ids=evidence_ids,
+                remaining_uncertainty=("Final Git review could not run.",),
             )
+        changed = list(state.changed_paths)
         path_check = {
             "name": "authorized_paths",
-            "status": "passed" if all(any(path.startswith(scope.rstrip("*")) for scope in expected_paths) for path in changed) else "failed",
+            "status": "passed"
+            if all(any(fnmatch.fnmatchcase(path, pattern) for pattern in expected_paths) for path in changed)
+            else "failed",
             "detail": {"changed": changed, "expected": list(expected_paths)},
         }
         file_count = {
@@ -91,8 +93,8 @@ class VerificationEngine:
             "detail": {"changed_file_count": len(changed), "limit": max_changed_files},
         }
         line_count = {
-            "name": "diff_line_budget", "status": "passed" if diff_lines <= max_diff_lines else "failed",
-            "detail": {"diff_lines": diff_lines, "limit": max_diff_lines},
+            "name": "diff_line_budget", "status": "passed" if state.diff_lines <= max_diff_lines else "failed",
+            "detail": {"diff_lines": state.diff_lines, "limit": max_diff_lines},
         }
         return self.evaluate(
             engagement_id=engagement_id, claim="Coding change completion review",

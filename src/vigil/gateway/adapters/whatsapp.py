@@ -85,6 +85,9 @@ class WhatsAppAdapter(Adapter):
         else:
             body["type"] = "text"
             body["text"] = {"body": payload.text}
+            reply_to_message_id = str(payload.options.get("reply_to_message_id") or "").strip()
+            if reply_to_message_id:
+                body["context"] = {"message_id": reply_to_message_id}
         resp = await self._client.post(f"/{self.phone_id}/messages", json=body, headers={"Authorization": f"Bearer {self.token}"})
         resp.raise_for_status()
         data = resp.json()
@@ -98,7 +101,10 @@ class WhatsAppAdapter(Adapter):
         silent: bool = False,
         group: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        return await self.send(OutboundPayload(text=chunk, context_key=context_key, options={}))
+        options: dict[str, Any] = {}
+        if group and group.get("reply_to_message_id"):
+            options["reply_to_message_id"] = group["reply_to_message_id"]
+        return await self.send(OutboundPayload(text=chunk, context_key=context_key, options=options))
 
     async def get_profile(self, external_id: str) -> dict[str, Any]:
         resp = await self._client.get(f"/{self.phone_id}/contacts/{external_id}")

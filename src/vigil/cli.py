@@ -1240,13 +1240,14 @@ def _build_core_runtime(
 
         async def coordinated_speak(params: dict) -> str:
             context_key = str(params.get("context_key", ""))
+            reply_key = str(params.get("reply_key", "")).strip() or context_key
             try:
                 return await user_sink(params)
             finally:
-                # retire the pending ack even when delivery fails, so one
-                # prompt never produces two replies (idempotent announce)
-                if context_key:
-                    coordinator.announce(context_key)
+                # Retire only the acknowledgement for this inbound event. Two
+                # messages in one thread must retain independent pending replies.
+                if reply_key:
+                    coordinator.announce(reply_key)
 
         speak_sink = coordinated_speak
     savant_supervisor = SavantSupervisor(demesne_root=root)

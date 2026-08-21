@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from vigil.agent.governance import ImprovementGovernor, MemoryGovernor
 from vigil.agent.models import (
+    ApprovalMode,
     Confidence,
     DataClass,
+    DelegationGrant,
+    Effect,
     ImprovementProposal,
     MemoryProposal,
     MemoryType,
@@ -104,6 +108,44 @@ def test_ungranted_write_is_held_before_executor_side_effect(governed):
     assert store.goal(goal.id).status.value == "waiting"
     runs = store.db.query_one("SELECT COUNT(*) AS count FROM governance_tool_runs", ())
     assert runs == {"count": 0}
+
+
+def test_explicit_scoped_grant_authorizes_matching_write(governed, demesne):
+    orchestrator, store = governed
+    now = datetime.now(UTC)
+    store.create_grant(
+        DelegationGrant(
+            id="grant_workspace_notes",
+            owner_id="local-owner",
+            capability_patterns=("builtin.edit",),
+            effects=(Effect.WRITE,),
+            target_scope=(str((demesne / "notes.txt").resolve()),),
+            visibility="private",
+            max_cost=1.0,
+            max_executions=1,
+            valid_from=now.isoformat(),
+            valid_until=(now + timedelta(minutes=5)).isoformat(),
+            approval_mode=ApprovalMode.AUTOMATIC,
+        )
+    )
+    goal = orchestrator.ensure_goal(
+        correlation_key="focus:scoped-grant",
+        title="Scoped workspace write",
+        goal_text="Write only the file authorized by the operator grant.",
+    )
+
+    outcome = run(
+        orchestrator.execute_act(
+            goal_id=goal.id,
+            act=Act(type="edit", reason="create granted file", params={"path": "notes.txt", "patch": {"old": "", "new": "x"}}),
+            requested_by="user",
+            autonomous=False,
+        )
+    )
+
+    assert outcome.receipt.ok
+    assert outcome.receipt.approved_by == "governed-grant:grant_workspace_notes"
+    assert (demesne / "notes.txt").read_text(encoding="utf-8") == "x"
 
 
 def test_open_circuit_breaker_stops_even_read_execution(governed):

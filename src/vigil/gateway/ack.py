@@ -83,7 +83,13 @@ async def _ack_prompt(llm: Callable[[str, str], Awaitable[str]], event: SensorEv
         return ""
 
 
-async def _deliver_ack(adapter: Adapter, context_key: str, ack: str) -> None:
+async def _deliver_ack(
+    adapter: Adapter,
+    context_key: str,
+    ack: str,
+    *,
+    reply_to_message_id: str = "",
+) -> None:
     """Send the ack through the adapter. A reactive reply, so no restraint step."""
     if ack == "typing_only":
         if hasattr(adapter, "send_typing"):
@@ -95,7 +101,8 @@ async def _deliver_ack(adapter: Adapter, context_key: str, ack: str) -> None:
     if not ack:
         return
     try:
-        await adapter.send(OutboundPayload(text=ack, context_key=context_key))
+        options = {"reply_to_message_id": reply_to_message_id} if reply_to_message_id else {}
+        await adapter.send(OutboundPayload(text=ack, context_key=context_key, options=options))
     except Exception as exc:
         log.debug("ack delivery failed on %s: %s", adapter.channel, exc)
 
@@ -133,6 +140,8 @@ def build_ack_responder(
             try:
                 await coordinator.offer(
                     context_key=event.context_key,
+                    reply_key=event.event_id,
+                    reply_to_message_id=str(event.payload.get("message_id") or "").strip(),
                     adapter=adapter,
                     generate_ack=generate_ack,
                 )
@@ -141,7 +150,12 @@ def build_ack_responder(
                 log.debug("coordinator offer failed; sending ack directly: %s", exc)
 
         ack = await _ack_prompt(llm, event, vitals_provider())
-        await _deliver_ack(adapter, event.context_key, ack)
+        await _deliver_ack(
+            adapter,
+            event.context_key,
+            ack,
+            reply_to_message_id=str(event.payload.get("message_id") or "").strip(),
+        )
 
     return responder
 
@@ -150,7 +164,9 @@ def build_ack_responder(
 class _AckSlot:
     """A provisional ack waiting for the real answer to win the race."""
 
+    key: str
     context_key: str
+    reply_to_message_id: str
     adapter: Adapter
     generate_ack: AckProvider
     timer: asyncio.Task | None = None
@@ -179,34 +195,70 @@ class ResponseCoordinator:
         context_key: str,
         adapter: Adapter,
         generate_ack: AckProvider,
+        reply_key: str | None = None,
+        reply_to_message_id: str = "",
     ) -> None:
-        """Register a provisional ack; generation + delivery defer to the timeout."""
-        if context_key in self._answered:
-            # an answer already went out for this context - stay silent
-            self._forget(context_key)
+        """Register a provisional ack; generation + delivery defer to the timeout.
+
+        ``reply_key`` is the unique inbound event identity.  Falling back to the
+        conversation key preserves compatibility with callers that do not carry
+        an event ID, while preventing same-thread messages from replacing each
+        other's acknowledgements.
+        """
+        key = str(reply_key or context_key)
+        if key in self._answered:
+            # An answer already went out for this individual event — stay silent.
+            self._forget(key)
             return
-        previous = self._slots.get(context_key)
+        previous = self._slots.get(key)
         if previous is not None and previous.timer is not None:
             previous.timer.cancel()
-        slot = _AckSlot(context_key=context_key, adapter=adapter, generate_ack=generate_ack)
-        self._slots[context_key] = slot
+        slot = _AckSlot(
+            key=key,
+            context_key=context_key,
+            reply_to_message_id=str(reply_to_message_id or "").strip(),
+            adapter=adapter,
+            generate_ack=generate_ack,
+        )
+        self._slots[key] = slot
         slot.timer = asyncio.create_task(self._deliver(slot))
 
     def announce(self, context_key: str) -> bool:
-        """Retire any pending ack for ``context_key`` (an answer is coming).
+        """Retire any pending ack for an event key (an answer is coming).
 
         Returns True when a provisional ack was retired.
         """
         slot = self._slots.pop(context_key, None)
+        retired = slot is not None
         if slot is not None and slot.timer is not None:
             slot.timer.cancel()
+        if slot is None:
+            # Compatibility for callers that only know the conversation key.
+            # Modern reply paths pass the event key above and therefore retire
+            # exactly one acknowledgement; this branch intentionally preserves
+            # the former all-pending-in-thread behavior.
+            for key, candidate in list(self._slots.items()):
+                if candidate.context_key != context_key:
+                    continue
+                self._slots.pop(key, None)
+                if candidate.timer is not None:
+                    candidate.timer.cancel()
+                retired = True
         self._answered[context_key] = None
         while len(self._answered) > self._max_answered:
             self._answered.popitem(last=False)
-        return slot is not None
+        return retired
 
     def pending(self, context_key: str) -> bool:
-        return context_key in self._slots
+        """Return whether an event key or conversation key has a pending ack.
+
+        Event keys are authoritative for delivery.  The conversation-key lookup
+        remains useful for existing health checks and callers that do not expose
+        the event identity.
+        """
+        return context_key in self._slots or any(
+            slot.context_key == context_key for slot in self._slots.values()
+        )
 
     def _forget(self, context_key: str) -> None:
         self._answered.pop(context_key, None)
@@ -217,7 +269,7 @@ class ResponseCoordinator:
             await asyncio.sleep(self.timeout)
         except asyncio.CancelledError:
             return
-        if self._slots.pop(slot.context_key, None) is not slot:
+        if self._slots.pop(slot.key, None) is not slot:
             return
         try:
             ack = await slot.generate_ack()
@@ -225,6 +277,11 @@ class ResponseCoordinator:
             log.debug("deferred ack generation failed on %s: %s", slot.adapter.channel, exc)
             return
         try:
-            await _deliver_ack(slot.adapter, slot.context_key, ack)
+            await _deliver_ack(
+                slot.adapter,
+                slot.context_key,
+                ack,
+                reply_to_message_id=slot.reply_to_message_id,
+            )
         except Exception as exc:  # noqa: BLE001 - ack delivery must never crash the loop
             log.debug("deferred ack delivery failed on %s: %s", slot.adapter.channel, exc)

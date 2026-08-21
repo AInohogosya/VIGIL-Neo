@@ -401,6 +401,19 @@ class GovernanceStore:
         row = self.db.query_one("SELECT grant_payload FROM governance_grants WHERE id = ?", (grant_id,))
         return _grant(_loads(row["grant_payload"], {})) if row else None
 
+    def grants_for_owner(self, owner_id: str) -> tuple[DelegationGrant, ...]:
+        """Return an owner's grants so policy preparation can select a scoped grant.
+
+        Grant selection remains subject to the full PolicyEngine validation at
+        execution time; this accessor merely makes operator-issued grants
+        discoverable by the legacy Act adapter.
+        """
+        rows = self.db.query(
+            "SELECT grant_payload FROM governance_grants WHERE owner_id = ? ORDER BY created_at DESC",
+            (owner_id,),
+        )
+        return tuple(_grant(_loads(row["grant_payload"], {})) for row in rows)
+
     def grant_usage(self, grant_id: str) -> tuple[int, float]:
         row = self.db.query_one(
             "SELECT execution_count, spent_cost FROM governance_grants WHERE id = ?", (grant_id,)

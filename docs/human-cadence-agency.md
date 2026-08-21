@@ -68,6 +68,8 @@ Initiative Engine はモデル呼び出しを行いません。期限到来、�
 
 `coding_test` は Manifest に登録された argv だけを `exec` 形式で実行します。シェル構文、リダイレクト、チェーン、インタープリタ断片は受け付けません。
 
+コーディングポリシーが有効な Executor では、汎用 `edit` と `shell` は拒否されます。Git は `status`、`log`、`diff`、`show` の読み取り専用操作だけを許可し、コードを生成する Savant の成果物も直接は書き込みません。コードの変更は必ず `coding_edit`、検証は必ず `coding_test` を通すため、Manifest のパス・ハッシュ・差分予算の制約を迂回できません。
+
 ## 通信
 
 Communication Steward は、通信契約、静寂時間、最小更新間隔、重複本文、フォローアップ上限、recipient scope を確認します。通信は任意の経路に直接送信されず、`speak` Intent として Policy を通ります。配信不能または呼び出し後の不明結果は再送可能な失敗に変換されません。

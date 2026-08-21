@@ -35,6 +35,9 @@ class DiscordAdapter(Adapter):
         body: dict[str, Any] = {"content": payload.text}
         if payload.options.get("silent"):
             body["flags"] = 1 << 12  # SUPPRESS_NOTIFICATIONS
+        reply_to_message_id = str(payload.options.get("reply_to_message_id") or "").strip()
+        if reply_to_message_id:
+            body["message_reference"] = {"message_id": reply_to_message_id}
         if "thread" in parts:
             thread_id = int(parts[parts.index("thread") + 1])
             channel_id = thread_id
@@ -67,6 +70,8 @@ class DiscordAdapter(Adapter):
         options = {"silent": silent}
         if group and group.get("thread_id"):
             options["thread"] = group["thread_id"]
+        if group and group.get("reply_to_message_id"):
+            options["reply_to_message_id"] = group["reply_to_message_id"]
         return await self.send(
             OutboundPayload(text=chunk, context_key=context_key, options=options)
         )

@@ -195,13 +195,20 @@ def validate_act(act: Act) -> None:
         if not path or not patch:
             raise ValueError("edit act requires path and patch")
         patch_text = str(patch.get("new", patch.get("value", ""))) if isinstance(patch, dict) else str(patch)
+        structured_replacement = (
+            isinstance(patch, dict)
+            and isinstance(patch.get("old"), str)
+            and bool(patch.get("old"))
+            and isinstance(patch.get("new"), str)
+            and bool(patch.get("new"))
+        )
         source_suffixes = (".js", ".mjs", ".cjs", ".ts", ".tsx", ".py")
         if path.endswith(source_suffixes):
             if path.endswith((".js", ".mjs", ".cjs")) and not isinstance(patch, dict):
                 raise ValueError("JavaScript source edit must use a structured object patch")
 
             markers = ("export ", "import ", "const ", "let ", "function ", "class ", "def ")
-            if "..." in patch_text or "<code>" in patch_text or "complete implementation" in patch_text.lower() or "/* implementation */" in patch_text.lower() or "// implementation" in patch_text.lower() or "todo" in patch_text.lower() or "/* read nvidia nim" in patch_text.lower() or "/* save nvidia nim" in patch_text.lower() or "/* new task details" in patch_text.lower() or "/* full node esm source" in patch_text.lower() or not any(marker in patch_text for marker in markers):
+            if "..." in patch_text or "<code>" in patch_text or "complete implementation" in patch_text.lower() or "/* implementation */" in patch_text.lower() or "// implementation" in patch_text.lower() or "todo" in patch_text.lower() or "/* read nvidia nim" in patch_text.lower() or "/* save nvidia nim" in patch_text.lower() or "/* new task details" in patch_text.lower() or "/* full node esm source" in patch_text.lower() or (not structured_replacement and not any(marker in patch_text for marker in markers)):
                 raise ValueError("source edit must contain concrete code, not a description or placeholder")
             if path.endswith((".js", ".mjs", ".cjs")) and ("require(" in patch_text or "Promise<" in patch_text or ": string" in patch_text or ": void" in patch_text):
                 raise ValueError("JavaScript source must use ESM and must not contain TypeScript annotations")
@@ -242,6 +249,7 @@ ACT_TYPES = frozenset(
         "spawn_savant",
         "delegate_specialist",
         "speak",
+        "withhold_reply",
         "draft_letter",
         "schedule",
         "sleep",

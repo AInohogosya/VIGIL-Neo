@@ -553,7 +553,12 @@ class VigilCore:
                 catalog_act = Act(
                     type="speak",
                     reason="runtime specialist catalog answer",
-                    params={"text": catalog_reply, "context_key": event.context_key},
+                    params={
+                        "text": catalog_reply,
+                        "context_key": event.context_key,
+                        "reply_to_message_id": str(event.payload.get("message_id") or "").strip(),
+                        "reply_key": event.event_id,
+                    },
                 )
                 if self.governed_orchestrator is None:
                     await self.executor.execute(catalog_act)
@@ -651,7 +656,11 @@ class VigilCore:
             urgency=0.9,
             cost=0.2,
             source="user",
-            payload={"context_key": event.context_key, "text": text},
+            payload={
+                **event.payload,
+                "context_key": event.context_key,
+                "reply_key": event.event_id,
+            },
         )
 
     def _enter_obsession(self, focus: Focus) -> None:
@@ -793,7 +802,9 @@ class VigilCore:
                     },
                 ),
             ]
-        if focus.source == "user" and not any(act.type == "speak" for act in acts):
+        if focus.source == "user" and not any(
+            act.type in {"speak", "withhold_reply"} for act in acts
+        ):
             # A user task must receive a fallback reply when the model emits
             # no speak act. Preserve every speak act the model requested so
             # multi-message responses are delivered separately.
@@ -815,7 +826,12 @@ class VigilCore:
         last_goal_id: str | None = None
         last_execution_ok = False
         speak_succeeded = False
-        continue_after_tool = not any(act.type == "speak" for act in acts)
+        reply_withheld = False
+        # A user-facing speak act can be a progress update after a tool call.
+        # It must not suppress the next receipt-driven edit or verification turn.
+        continue_after_tool = any(
+            act.type not in {"speak", "withhold_reply"} for act in acts
+        )
         for _ in range(8):
             if not acts:
                 if last_tool_result is None or not continue_after_tool:
@@ -827,7 +843,9 @@ class VigilCore:
                     self.loom.append("murmur", redact(continuation)[:300], kind_of_thought="murmur")
                     break
                 acts = list(continuation.acts)
-                continue_after_tool = not any(act.type == "speak" for act in acts)
+                continue_after_tool = any(
+                    act.type not in {"speak", "withhold_reply"} for act in acts
+                )
                 if not acts:
                     break
             act = acts.pop(0)
@@ -841,8 +859,16 @@ class VigilCore:
                 )
                 return
             if act.type == "speak":
-                # Never allow model output to select a different conversation.
+                # Never allow model output to select a different conversation or
+                # message target. Every focus retains its inbound event identity
+                # even when several messages share one conversation context.
                 act.params["context_key"] = ctx
+                reply_to_message_id = str((focus.payload or {}).get("message_id") or "").strip()
+                if reply_to_message_id:
+                    act.params["reply_to_message_id"] = reply_to_message_id
+                reply_key = str((focus.payload or {}).get("reply_key") or "").strip()
+                if reply_key:
+                    act.params["reply_key"] = reply_key
                 session_id = str((focus.payload or {}).get("deliberation_session_id") or "")
                 if session_id and self.deliberation_store is not None:
                     try:
@@ -899,7 +925,14 @@ class VigilCore:
                         self.deliberation_store.record_update(session_id, str(act.params.get("text", "")))
                     except Exception:  # noqa: BLE001 - delivery remains successful if journaling is unavailable
                         log.exception("could not persist deliberation update")
-            if act.type != "speak":
+            if act.type == "withhold_reply" and receipt.ok:
+                reply_withheld = True
+                # This is terminal for this one event: do not ask the model to
+                # continue and accidentally turn an intentional silence into a
+                # later speak act.
+                continue_after_tool = False
+                last_tool_result = None
+            elif act.type != "speak":
                 last_tool_result = self._tool_result_from_receipt(receipt)
         if acts:
             self.loom.append(
@@ -908,11 +941,11 @@ class VigilCore:
                 context_key=ctx,
                 focus_id=focus.focus_id,
             )
-            if focus.source == "user" and not speak_succeeded:
+            if focus.source == "user" and not speak_succeeded and not reply_withheld:
                 await self._fallback_reply(focus, ctx)
             self._exit_obsession(focus.focus_id, "thought act budget exhausted")
             return
-        if focus.source == "user" and not speak_succeeded:
+        if focus.source == "user" and not speak_succeeded and not reply_withheld:
             await self._fallback_reply(focus, ctx)
         if last_goal_id and self.governed_orchestrator is not None:
             with contextlib.suppress(RuntimeError):
@@ -1010,7 +1043,12 @@ class VigilCore:
         act = Act(
             type="speak",
             reason="reply to the user",
-            params={"text": FALLBACK_REPLY, "context_key": ctx},
+            params={
+                "text": FALLBACK_REPLY,
+                "context_key": ctx,
+                "reply_to_message_id": str((focus.payload or {}).get("message_id") or "").strip(),
+                "reply_key": str((focus.payload or {}).get("reply_key") or "").strip(),
+            },
         )
         try:
             receipt, _ = await self._execute_focus_act(
@@ -1093,6 +1131,7 @@ class VigilCore:
                 "remember",
                 "schedule",
                 "speak: params {text: string required, context_key: focus context key required for user channels}.",
+                "withhold_reply: params {}. Use only when this specific inbound message intentionally needs no reply; do not use it to silence other queued messages.",
                 "git",
                 "spawn_savant: params {kind: string required, charge: string required, payload: object optional}",
                 "delegate_specialist: params {domain: string required, task_type: string required, input: object required, evidence: array required}; bounded analysis only.",

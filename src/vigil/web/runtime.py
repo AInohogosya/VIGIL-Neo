@@ -1034,6 +1034,9 @@ class WebRuntime:
                 if not ctx.startswith("telegram:") or not text:
                     return "ok"
                 plan = router.plan("telegram", text)
+                reply_to_message_id = str(params.get("reply_to_message_id") or "").strip()
+                if reply_to_message_id:
+                    plan["reply_to_message_id"] = reply_to_message_id
                 for chunk in plan["chunks"]:
                     await telegram_adapter.send_chunk(
                         chunk, context_key=ctx, silent=plan["silent"], group=plan
@@ -1065,6 +1068,9 @@ class WebRuntime:
                 if not ctx.startswith("whatsapp:") or not text:
                     return "ok"
                 plan = whatsapp_router.plan("whatsapp", text)
+                reply_to_message_id = str(params.get("reply_to_message_id") or "").strip()
+                if reply_to_message_id:
+                    plan["reply_to_message_id"] = reply_to_message_id
                 for chunk in plan["chunks"]:
                     await whatsapp_adapter.send_chunk(
                         chunk, context_key=ctx, silent=plan["silent"], group=plan
@@ -1090,6 +1096,9 @@ class WebRuntime:
                 if not ctx.startswith("discord:") or not text:
                     return "ok"
                 plan = discord_router.plan("discord", text)
+                reply_to_message_id = str(params.get("reply_to_message_id") or "").strip()
+                if reply_to_message_id:
+                    plan["reply_to_message_id"] = reply_to_message_id
                 for chunk in plan["chunks"]:
                     await discord_adapter.send_chunk(
                         chunk, context_key=ctx, silent=plan["silent"], group=plan
@@ -1237,7 +1246,7 @@ class WebRuntime:
         # 1. every LLM completion call, anywhere in-process
         orig_complete = registry.complete
 
-        async def observed_complete(purpose: str, prompt: str, max_tokens: int = 1024) -> str:
+        async def observed_complete(purpose: str, prompt: str, max_tokens: int = 4096) -> str:
             provider, model = registry.purpose_model(purpose)
             call_id = hub.llm_start(
                 purpose=purpose, provider=provider, model=model, prompt=prompt

@@ -380,6 +380,7 @@ class ProviderRegistry:
             headers = self._bearer_header(provider)
 
             token_field = "max_completion_tokens" if provider == "openai" else "max_tokens"
+
             async def _chat() -> httpx.Response:
                 resp = await client.post(
                     f"{base}/chat/completions",

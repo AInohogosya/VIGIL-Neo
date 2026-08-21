@@ -98,7 +98,7 @@ class Cortex:
             "",
             'Respond with one JSON object: {"thought": string, "reasoning": string, '
             '"acts": [{"type": string, "reason": string, "params": object}]}. '
-            "Every act MUST carry an explicit reason. A shell act is invalid unless params.command is a non-empty string. An edit act is invalid unless params.path and params.patch are present. For code creation, prefer a sequence of edit acts with one concrete file path and complete patch per act. Never claim a file was created unless an edit or shell act carrying its actual parameters is included.",
+            "Every act MUST carry an explicit reason. A shell act is invalid unless params.command is a non-empty string. An edit act is invalid unless params.path and params.patch are present. For code creation, emit at most ONE edit act in this response: create or rewrite exactly one concrete file with its complete patch, then rely on the next tool-result continuation for the next file or verification action. Never claim a file was created unless an edit or shell act carrying its actual parameters is included.",
             "Tool protocol: emit a tool act first, then consume its result in a later act. Canonical result fields are stdout, stderr, output, exit_code, ok, and error. In a speak act, use {{tool_output}} or {{shell_output}} in params.text; VIGIL expands these markers before delivery. Never emit unresolved placeholders or invent a tool result.",
         ]
         if continuation and tool_result is not None:
@@ -195,11 +195,16 @@ class Cortex:
             for item in data.get("acts") or []:
                 if not isinstance(item, dict):
                     continue
+                act_type = str(item.get("type") or "")
+                params = dict(item.get("params") or {})
+                patch = params.get("patch")
+                if act_type == "edit" and isinstance(patch, list) and len(patch) == 1 and isinstance(patch[0], dict):
+                    params["patch"] = patch[0]
                 acts.append(
                     Act(
-                        type=str(item.get("type") or ""),
+                        type=act_type,
                         reason=str(item.get("reason") or ""),
-                        params=item.get("params") or {},
+                        params=params,
                     )
                 )
             placeholders = {"...", "<code>", "TODO"}
