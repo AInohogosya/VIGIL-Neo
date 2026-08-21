@@ -584,7 +584,13 @@ class Executor:
         return {"output": f"{distillate_id}; materialized {applied}"}
 
     def _materialize_savant_artifact(self, distillate_id: str, params: dict) -> str | None:
-        """Apply a code artifact only to the explicit action target."""
+        """Apply every code artifact within the explicit action target's scope.
+
+        The first artifact takes the explicitly requested target path; every
+        further artifact is placed beside it using its declared relative name.
+        All destinations must stay inside the workspace unless workspace escape
+        is explicitly allowed.
+        """
         kind = str(params.get("kind", "")).strip().lower()
         if kind == "seven":
             kind = "code"
@@ -598,18 +604,39 @@ class Executor:
         artifacts = distillate.get("artifacts", [])
         if not isinstance(artifacts, list) or not artifacts:
             return None
-        first = artifacts[0]
-        content = first.get("content") if isinstance(first, dict) else None
-        if not isinstance(content, str) or not content:
-            return None
         requested = Path(target_value).expanduser()
         target = requested.resolve() if requested.is_absolute() else (self.workspace / requested).resolve()
         if not target.is_relative_to(self.workspace.resolve()) and not self.sandbox.allow_workspace_escape:
             raise PermissionError("savant artifact target outside the workspace is denied")
-        workspace = target.parent if target.is_absolute() and self.sandbox.allow_workspace_escape else self.workspace
-        current = target.read_text(encoding="utf-8") if target.exists() else ""
-        apply_edit(target, {"old": current, "new": content}, workspace=workspace)
-        return str(target)
+        scope = target if target.is_dir() else target.parent
+        applied: list[str] = []
+        for index, artifact in enumerate(artifacts):
+            if not isinstance(artifact, dict):
+                continue
+            content = artifact.get("content")
+            if not isinstance(content, str) or not content:
+                continue
+            declared = str(artifact.get("path", "")).strip()
+            if index == 0 and not target.is_dir():
+                destination = target
+            elif declared:
+                candidate = Path(declared).expanduser()
+                destination = (
+                    candidate.resolve() if candidate.is_absolute() else (scope / candidate).resolve()
+                )
+            else:
+                continue
+            if not destination.is_relative_to(self.workspace.resolve()) and not self.sandbox.allow_workspace_escape:
+                raise PermissionError("savant artifact target outside the workspace is denied")
+            artifact_workspace = (
+                destination.parent if self.sandbox.allow_workspace_escape else self.workspace
+            )
+            current = destination.read_text(encoding="utf-8") if destination.exists() else ""
+            apply_edit(destination, {"old": current, "new": content}, workspace=artifact_workspace)
+            applied.append(str(destination))
+        if not applied:
+            return None
+        return f"{len(applied)} file(s): " + ", ".join(applied)
 
     async def _do_sleep(self, params: dict) -> dict:
         """Request a sleep cycle without blocking the current thought."""

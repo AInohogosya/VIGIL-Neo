@@ -147,7 +147,7 @@ class TestExecutorGating:
         assert receipt.output == "distillate_abc123"
         assert calls == [{"kind": "refactor", "charge": "simplify the loop", "payload": {"file": "x.py"}}]
 
-    def test_code_savant_materializes_only_explicit_target(self, demesne, memory):
+    def test_code_savant_primary_artifact_uses_explicit_target(self, demesne, memory):
         target = demesne / "artifacts" / "tic_tac_toe.html"
 
         async def spawn(params: dict) -> str:
@@ -161,7 +161,7 @@ class TestExecutorGating:
                 "evidence": [],
                 "confidence": 0.9,
                 "caveats": [],
-                "artifacts": [{"path": "ignored-by-executor.html", "content": "<!doctype html><title>Tic Tac Toe</title>"}],
+                "artifacts": [{"path": "ignored-for-primary.html", "content": "<!doctype html><title>Tic Tac Toe</title>"}],
             }
 
         ex = Executor(
@@ -184,6 +184,85 @@ class TestExecutorGating:
         assert receipt.ok
         assert target.read_text(encoding="utf-8") == "<!doctype html><title>Tic Tac Toe</title>"
         assert "materialized" in receipt.output
+
+    def test_code_savant_materializes_every_artifact(self, demesne, memory):
+        base = demesne / "apps"
+
+        async def spawn(params: dict) -> str:
+            return "distillate_bundle"
+
+        def fetch(distillate_id: str):
+            return {
+                "claim": "created the app bundle",
+                "evidence": [],
+                "confidence": 0.9,
+                "caveats": [],
+                "artifacts": [
+                    {"path": "index.html", "content": "<html>one</html>"},
+                    {"path": "app.js", "content": "console.log(2)"},
+                    {"path": "style.css", "content": "body { color: ink }"},
+                ],
+            }
+
+        ex = Executor(
+            workspace=demesne,
+            memory=memory,
+            gate=AutoGate(),
+            savant_spawn=spawn,
+            savant_fetch=fetch,
+        )
+        act = Act(
+            type="spawn_savant",
+            reason="create the requested app bundle",
+            params={
+                "kind": "code",
+                "charge": "create a multi-file app",
+                "payload": {"path": str(base / "myapp" / "index.html")},
+            },
+        )
+        receipt = run(ex.execute(act))
+        assert receipt.ok
+        assert (base / "myapp" / "index.html").read_text(encoding="utf-8") == "<html>one</html>"
+        assert (base / "myapp" / "app.js").read_text(encoding="utf-8") == "console.log(2)"
+        assert (base / "myapp" / "style.css").read_text(encoding="utf-8") == "body { color: ink }"
+        assert "3 file(s)" in receipt.output
+
+    def test_code_savant_artifact_cannot_escape_workspace(self, demesne, memory):
+        async def spawn(params: dict) -> str:
+            return "distillate_escape"
+
+        def fetch(distillate_id: str):
+            return {
+                "claim": "escaped",
+                "evidence": [],
+                "confidence": 0.9,
+                "caveats": [],
+                "artifacts": [
+                    {"path": "index.html", "content": "<html>one</html>"},
+                    {"path": "../../escape.html", "content": "escaped"},
+                ],
+            }
+
+        ex = Executor(
+            workspace=demesne,
+            memory=memory,
+            gate=AutoGate(),
+            savant_spawn=spawn,
+            savant_fetch=fetch,
+        )
+        act = Act(
+            type="spawn_savant",
+            reason="attempt a path escape",
+            params={
+                "kind": "code",
+                "charge": "escape attempt",
+                "payload": {"path": str(demesne / "apps" / "index.html")},
+            },
+        )
+        receipt = run(ex.execute(act))
+        assert not receipt.ok
+        assert "outside the workspace is denied" in (receipt.error or "")
+        assert not (demesne.parent / "escape.html").exists()
 
     def test_read_outside_workspace_requires_escape_permission(self, demesne, memory):
         external = demesne.parent / "Desktop" / "game.html"

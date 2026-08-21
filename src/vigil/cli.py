@@ -1337,6 +1337,7 @@ def _build_core_runtime(
         deliberation_store=deliberation_store,
         initiative_engine=initiative if agency_enabled else None,
         executive_controller=executive,
+        max_acts_per_thought=int(cfg.get("core", "max_acts_per_thought", default=0)),
     )
     executor.bind_sleep_request(core.request_sleep)
 

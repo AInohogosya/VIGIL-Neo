@@ -130,6 +130,7 @@ class VigilCore:
         deliberation_store: Any | None = None,
         initiative_engine: Any | None = None,
         executive_controller: Any | None = None,
+        max_acts_per_thought: int = 0,
     ) -> None:
         self.demesne_root = Path(demesne_root)
         self.memory = memory
@@ -160,6 +161,9 @@ class VigilCore:
         # GoalOrchestrator, PolicyEngine, or Executor.
         self.initiative_engine = initiative_engine
         self.executive_controller = executive_controller
+        # 0 means unlimited: work ends when the task ends, not when an act
+        # counter trips. A positive value is an explicit operator cap.
+        self.max_acts_per_thought = max(0, int(max_acts_per_thought))
         self.state = State()
         self.state_path = self.demesne_root / "hearth" / "state.json"
         self.context_path = context_path(self.demesne_root)
@@ -832,7 +836,21 @@ class VigilCore:
         continue_after_tool = any(
             act.type not in {"speak", "withhold_reply"} for act in acts
         )
-        for _ in range(8):
+        # Work continues until the task is genuinely complete: the loop ends
+        # only when the model stops proposing acts or an operator-set cap is
+        # reached. Capability must not depend on how a message arrived.
+        executed = 0
+        seen_batches: set[tuple[str, ...]] = set()
+
+        def _batch_signature(batch: list[Act]) -> tuple[str, ...]:
+            return tuple(
+                f"{act.type}:{json.dumps(act.params, sort_keys=True, default=str)}" for act in batch
+            )
+
+        signature = _batch_signature(acts)
+        while True:
+            if self.max_acts_per_thought and executed >= self.max_acts_per_thought:
+                break
             if not acts:
                 if last_tool_result is None or not continue_after_tool:
                     break
@@ -848,7 +866,21 @@ class VigilCore:
                 )
                 if not acts:
                     break
+                signature = _batch_signature(acts)
+                if signature in seen_batches:
+                    # An identical act batch was already produced: the model is
+                    # repeating itself without progress, so conclude the focus
+                    # instead of looping on the same work forever.
+                    self.loom.append(
+                        "event",
+                        "continuation repeated a prior act batch; focus concluded",
+                        context_key=ctx,
+                        focus_id=focus.focus_id,
+                    )
+                    break
+            seen_batches.add(signature)
             act = acts.pop(0)
+            executed += 1
             if self.is_paused():
                 self._requeue_focus(focus)
                 self.loom.append(
@@ -937,13 +969,13 @@ class VigilCore:
         if acts:
             self.loom.append(
                 "event",
-                "thought act budget exhausted; focus terminated",
+                "operator act cap reached; focus terminated",
                 context_key=ctx,
                 focus_id=focus.focus_id,
             )
             if focus.source == "user" and not speak_succeeded and not reply_withheld:
                 await self._fallback_reply(focus, ctx)
-            self._exit_obsession(focus.focus_id, "thought act budget exhausted")
+            self._exit_obsession(focus.focus_id, "operator act cap reached")
             return
         if focus.source == "user" and not speak_succeeded and not reply_withheld:
             await self._fallback_reply(focus, ctx)

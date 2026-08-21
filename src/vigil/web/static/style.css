@@ -150,6 +150,18 @@ button {
   font-weight: 700;
 }
 
+.icon-btn.specialist-link {
+  width: auto;
+  min-width: 38px;
+  padding: 0 12px;
+  white-space: nowrap;
+  text-decoration: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+
 .accent-btn { padding: 0; }
 .accent-swatch {
   width: 16px;
@@ -2456,6 +2468,7 @@ html[data-layout="smartphone"] .conn-pill { max-width: 28px; overflow: hidden; p
 html[data-layout="smartphone"] .conn-label { display: none; }
 html[data-layout="smartphone"] .topbar-right > .lang-ctl, html[data-layout="smartphone"] .topbar-right > .accent-ctl { display: none; }
 html[data-layout="smartphone"] .topbar-right .icon-btn { width: 34px; height: 34px; border-radius: 11px; }
+html[data-layout="smartphone"] .topbar-right .specialist-link { width: auto; min-width: 34px; padding: 0 8px; font-size: 10px; }
 html[data-layout="smartphone"] .tabs {
   position: fixed;
   left: 10px;

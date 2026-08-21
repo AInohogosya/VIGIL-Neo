@@ -98,7 +98,7 @@ class Cortex:
             "",
             'Respond with one JSON object: {"thought": string, "reasoning": string, '
             '"acts": [{"type": string, "reason": string, "params": object}]}. '
-            "Every act MUST carry an explicit reason. A shell act is invalid unless params.command is a non-empty string. An edit act is invalid unless params.path and params.patch are present. For code creation, emit at most ONE edit act in this response: create or rewrite exactly one concrete file with its complete patch, then rely on the next tool-result continuation for the next file or verification action. Never claim a file was created unless an edit or shell act carrying its actual parameters is included.",
+            "Every act MUST carry an explicit reason. A shell act is invalid unless params.command is a non-empty string. An edit act is invalid unless params.path and params.patch are present. For code creation, emit as many edit acts as the task requires: each edit act must carry the complete patch of exactly one concrete file. Never claim a file was created unless an edit or shell act carrying its actual parameters is included.",
             "Tool protocol: emit a tool act first, then consume its result in a later act. Canonical result fields are stdout, stderr, output, exit_code, ok, and error. In a speak act, use {{tool_output}} or {{shell_output}} in params.text; VIGIL expands these markers before delivery. Never emit unresolved placeholders or invent a tool result.",
         ]
         if continuation and tool_result is not None:
