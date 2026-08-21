@@ -164,6 +164,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "conn_dead": "disconnected",
         "conn_retry": "retry now",
         "conn_banner": "connection to VIGIL lost — retrying…",
+        "session_invalid_banner": "dashboard session is no longer valid — run start.sh again and reopen the URL it prints",
         "lang_en": "English",
         "lang_zh": "中文",
         "lang_ja": "日本語",
@@ -408,6 +409,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "conn_dead": "已断开",
         "conn_retry": "立即重连",
         "conn_banner": "与 VIGIL 的连接已断开 — 正在重连…",
+        "session_invalid_banner": "仪表板会话已失效 — 请重新运行 start.sh 并打开其输出的网址",
         "lang_en": "English",
         "lang_zh": "中文",
         "lang_ja": "日本語",
@@ -652,6 +654,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "conn_dead": "切断",
         "conn_retry": "今すぐ再接続",
         "conn_banner": "VIGIL への接続が切断されました — 再接続中…",
+        "session_invalid_banner": "ダッシュボードのセッションが無効です — start.sh をもう一度実行し、表示されたURLを開き直してください",
         "lang_en": "English",
         "lang_zh": "中文",
         "lang_ja": "日本語",
@@ -1888,11 +1891,20 @@ class WebRuntime:
         if overrides is not None:
             for key, value in overrides.items():
                 cfg.set_sandbox_override(key, value)
+        # Persist before applying so a dashboard restart cannot silently
+        # revert the operator's decision to the strict defaults.
+        self._persist_config()
         if hasattr(executor, "apply_sandbox_overrides"):
             executor.apply_sandbox_overrides(cfg.sandbox_overrides())
         if tools is not None:
             self.set_tools(tools)
         return self.get_permissions()
+
+    def _persist_config(self) -> None:
+        """Write the in-memory config to disk under the same path rules as save_config."""
+        path = self._cfg.path or (self._cfg.demesne_root / "hearth" / "config.yaml")
+        self._cfg.path = path
+        self._cfg.save(path)
 
     # --- tool capabilities ----------------------------------------------------
     def tool_catalog(self) -> list[dict[str, Any]]:
@@ -1920,6 +1932,7 @@ class WebRuntime:
         if executor is not None and hasattr(executor, "set_tools"):
             executor.set_tools(tools)
         self._cfg.set_tools_enabled(sorted(tools))
+        self._persist_config()
         log.info("web: tools updated to %s (consent: config_edit)", sorted(tools))
         return {"tools": sorted(tools), "catalog": self.tool_catalog()}
 

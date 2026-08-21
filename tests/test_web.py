@@ -617,6 +617,82 @@ class TestDashboardServer:
         r = httpx.post(url + "api/permissions", json={"mode": "nonsense"})
         assert r.status_code == 400
 
+    def test_api_permissions_persist_to_config_file(self, web_server):
+        """Loosened permissions must survive a dashboard restart."""
+        from types import SimpleNamespace
+
+        class FakeExecutor:
+            def __init__(self) -> None:
+                self.mode = "policy"
+
+            def current_mode(self) -> str:
+                return self.mode
+
+            def set_mode(self, mode: str) -> None:
+                self.mode = mode
+
+            def apply_sandbox_overrides(self, overrides: dict) -> None:
+                pass
+
+        url, rt = web_server
+        rt._runtime = SimpleNamespace(core=SimpleNamespace(executor=FakeExecutor()))
+        r = httpx.post(
+            url + "api/permissions",
+            json={
+                "mode": "god",
+                "overrides": {"network_deny": False, "allow_destructive": True},
+                "tools": ["shell", "edit"],
+            },
+        )
+        assert r.status_code == 200
+        reloaded = Config.load(rt.cfg.path)
+        assert reloaded.permission_mode == "god"
+        assert reloaded.sandbox_overrides()["allow_destructive"] is True
+        assert reloaded.sandbox_overrides()["network_deny"] is False
+        assert reloaded.tools_enabled() == {"shell", "edit"}
+
+    def test_permissions_save_keeps_current_tools_when_catalog_missing(self):
+        """A save with an unloaded tool grid must not disable every tool."""
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "toolInputs.length" in source
+        assert ": null;" in source
+
+    def test_sse_stream_authenticates_with_capability_token(self):
+        """EventSource cannot send headers and outlives the session cookie, so
+        the stream URL must carry the capability token itself."""
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "/api/stream?token=${encodeURIComponent(VIGIL_API_TOKEN)}" in source
+
+    def test_session_recovery_probes_before_navigating(self):
+        """A stream blip must reconnect a live session, not reload the page
+        into a tokenless 401; an invalid capability must raise a banner."""
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "window.location.replace" not in source.split("function refreshDashboardSession")[1].split("}")[0]
+        assert "markSessionInvalid" in source
+        assert 'nativeFetch("/api/status", { headers })' in source
+
+    def test_fetch_wrapper_flags_401_responses(self):
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "if (res.status === 401) markSessionInvalid();" in source
+
+    def test_permissions_save_surfaces_http_errors(self):
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "`HTTP ${res.status}`" in source
+
+    def test_session_invalid_banner_translated_everywhere(self):
+        for lang, table in TRANSLATIONS.items():
+            assert "session_invalid_banner" in table, f"missing session_invalid_banner in {lang}"
+
+    def test_core_runtime_boots_executor_with_configured_permission_mode(tmp_path):
+        """A persisted permissive mode must be active right after boot."""
+        from vigil.cli import _build_core_runtime
+
+        cfg = Config()
+        cfg.data["demesne_root"] = str(tmp_path)
+        cfg.data["permission_mode"] = "god"
+        runtime = _build_core_runtime(cfg, dry=True)
+        assert runtime.core.executor.current_mode() == "god"
+
     def test_api_chat_preserves_client_timestamp(self, web_server):
         from types import SimpleNamespace
 

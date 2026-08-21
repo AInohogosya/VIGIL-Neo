@@ -1297,6 +1297,7 @@ def _build_core_runtime(
         coding_guard=coding_guard,
     )
     executor.sandbox.apply_overrides(cfg.sandbox_overrides())
+    executor.set_mode(cfg.permission_mode)
     executor.set_tools(cfg.tools_enabled())
     executor.set_autonomy_policy(cfg.autonomy_action_policy())
     governed_orchestrator = GoalOrchestrator(
@@ -1718,6 +1719,8 @@ class _ChatBridge:
             raise RuntimeError("no executor available")
         executor.set_mode(mode)
         self._cfg.set_permission_mode(mode)
+        if self._cfg.path is not None:
+            self._cfg.save(self._cfg.path)
         if hasattr(executor, "apply_sandbox_overrides"):
             executor.apply_sandbox_overrides(self._cfg.sandbox_overrides())
         self.emit_message("system", f"permission mode set to {mode}")

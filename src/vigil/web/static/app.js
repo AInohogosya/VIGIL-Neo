@@ -6,12 +6,21 @@ const VIGIL_API_TOKEN = new URLSearchParams(window.location.search).get("token")
 if (VIGIL_API_TOKEN) history.replaceState({}, document.title, window.location.pathname);
 function apiUrl(path) { return path; }
 const nativeFetch = window.fetch.bind(window);
-window.fetch = (resource, options = {}) => {
+let vigilAuthNoted = false;
+function markSessionInvalid() {
+  if (vigilAuthNoted) return;
+  vigilAuthNoted = true;
+  const banner = $("sessionBanner");
+  if (banner) banner.hidden = false;
+}
+window.fetch = async (resource, options = {}) => {
   const path = typeof resource === "string" ? resource : resource.url || "";
   if (!VIGIL_API_TOKEN || typeof path !== "string" || !path.startsWith("/api/")) return nativeFetch(resource, options);
   const headers = new Headers(options.headers || {});
   headers.set("X-VIGIL-Token", VIGIL_API_TOKEN);
-  return nativeFetch(resource, { ...options, headers });
+  const res = await nativeFetch(resource, { ...options, headers });
+  if (res.status === 401) markSessionInvalid();
+  return res;
 };
 
 
@@ -50,6 +59,7 @@ const UI_COPY = {
   nav_notifications: "Sound notifications", nav_notifications_hint: "Alerts and volume",
 
   nav_permissions: "Permissions", nav_permissions_hint: "Safety boundaries", nav_advanced: "Advanced", nav_advanced_hint: "Raw config",
+  session_invalid_banner: "dashboard session is no longer valid — run start.sh again and reopen the URL it prints",
   settings_tip_title: "New here?", settings_tip_body: "Start with Model center. Everything else can stay on its default.",
   section_01: "01 / MODEL CENTER", model_center_title: "What should VIGIL think with?", model_center_subtitle: "Pick a role, choose a provider, preview available models, then apply.",
   refresh_models: "refresh", current_model: "CURRENT MODEL", current_model_hint: "Choose a role to see its active model", active_badge: "ACTIVE",
@@ -479,9 +489,17 @@ function clearSseSessionRefresh() {
   }
 }
 function refreshDashboardSession() {
-  const url = new URL(window.location.href);
-  url.searchParams.delete("token");
-  window.location.replace(url.toString());
+  // Probe with the in-memory capability before touching the page. A healthy
+  // session only needs the stream reconnected; navigating away (previously a
+  // tokenless reload into a 401 page) destroyed valid sessions.
+  const headers = VIGIL_API_TOKEN ? { "X-VIGIL-Token": VIGIL_API_TOKEN } : {};
+  nativeFetch("/api/status", { headers })
+    .then((res) => {
+      if (res.status === 401) { markSessionInvalid(); return; }
+      if (res.ok) { connectSSE(); return; }
+      scheduleSseSessionRefresh();
+    })
+    .catch(() => scheduleSseSessionRefresh());
 }
 function scheduleSseSessionRefresh() {
   if (sseSessionRefreshTimer !== null) return;
@@ -490,7 +508,12 @@ function scheduleSseSessionRefresh() {
 function connectSSE() {
   clearSseSessionRefresh();
   if (es) { es.close(); es = null; }
-  es = new EventSource(apiUrl("/api/stream"));
+  // EventSource cannot send headers and outlives the one-hour capability
+  // cookie, so authenticate the stream with the capability token itself.
+  const streamUrl = VIGIL_API_TOKEN
+    ? `/api/stream?token=${encodeURIComponent(VIGIL_API_TOKEN)}`
+    : "/api/stream";
+  es = new EventSource(apiUrl(streamUrl));
   es.onopen = () => {
     clearSseSessionRefresh();
     setConn(true);
@@ -2103,12 +2126,14 @@ function renderGovernance() {
 
 async function loadPermissions() {
   if (!cfgData || permissionsLoaded) return;
-  permissionsLoaded = true;
   try {
     const res = await fetch("/api/permissions");
+    if (!res.ok) { markSessionInvalid(); return; }
     const data = await res.json();
+    if (!data || data.error || !Array.isArray((data.tools || {}).catalog)) return;
+    permissionsLoaded = true;
     renderPermissions(data);
-  } catch { /* server may still be starting */ }
+  } catch { /* server may still be starting; retry on next visit */ }
 }
 
 let lastPermData = null;
@@ -2219,7 +2244,8 @@ $("toolsClearAll")?.addEventListener("click", () => {
 });
 
 $("savePermissions").addEventListener("click", async () => {
-  const mode = $("permModes").querySelector(".perm-mode-btn.active")?.dataset.mode || "policy";
+  const mode = $("permModes").querySelector(".perm-mode-btn.active")?.dataset.mode
+    || (lastPermData && lastPermData.mode) || "policy";
   const overrides = {
     network_deny: $("permNetDeny").checked,
     allow_destructive: $("permAllowDestructive").checked,
@@ -2227,25 +2253,40 @@ $("savePermissions").addEventListener("click", async () => {
     allow_workspace_escape: $("permAllowWorkspaceEscape").checked,
     timeout_seconds: num($("permTimeout").value, 30),
   };
-  const tools = Array.from(document.querySelectorAll("#permToolsGrid input[data-tool]"))
-    .filter((el) => el.checked)
-    .map((el) => el.dataset.tool);
+  // An empty grid means the catalog never loaded; sending [] would disable
+  // every tool, so omit the selection and keep the current grants instead.
+  const toolInputs = document.querySelectorAll("#permToolsGrid input[data-tool]");
+  const tools = toolInputs.length
+    ? Array.from(toolInputs).filter((el) => el.checked).map((el) => el.dataset.tool)
+    : null;
+  const post = () => fetch("/api/permissions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode, overrides, tools }),
+  });
   $("savePermissions").disabled = true;
   try {
-    const res = await fetch("/api/permissions", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode, overrides, tools }),
-    });
-    const data = await res.json();
-    if (data.error) {
-      setStatus($("permSaveStatus"), `${t("failed")} — ${data.error}`, "err");
+    let res;
+    try {
+      res = await post();
+    } catch {
+      // A server restart can strand the browser's pooled keep-alive socket;
+      // the request is idempotent, so retry once on a fresh connection.
+      await new Promise((r) => setTimeout(r, 400));
+      res = await post();
+    }
+    let data = null;
+    try { data = await res.json(); } catch { /* non-JSON error page */ }
+    if (!res.ok || !data || data.error) {
+      const detail = (data && data.error) || `HTTP ${res.status}`;
+      setStatus($("permSaveStatus"), `${t("failed")} — ${detail}`, "err");
+      if (res.status === 401) markSessionInvalid();
     } else {
       setStatus($("permSaveStatus"), t("saved_ok"), "ok");
       renderPermissions(data.permissions || data);
     }
   } catch {
-    setStatus($("permSaveStatus"), t("failed"), "err");
+    setStatus($("permSaveStatus"), `${t("failed")} — ${t("conn_banner")}`, "err");
   } finally {
     $("savePermissions").disabled = false;
   }

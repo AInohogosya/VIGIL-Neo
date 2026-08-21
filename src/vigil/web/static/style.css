@@ -355,6 +355,7 @@ button {
   animation: slideDown 200ms ease;
 }
 .conn-banner[hidden] { display: none; }
+.session-banner { background: color-mix(in srgb, var(--danger) 18%, transparent); font-weight: 600; }
 .conn-retry {
   border: 1px solid var(--danger);
   border-radius: 999px;

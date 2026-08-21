@@ -119,6 +119,17 @@ if [[ -f "$PIDFILE" ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
   exit 0
 fi
 
+# Another dashboard on a different port shares this demesne and its capability
+# file, which strands browser tabs still pointed at the older instance.
+if command -v pgrep >/dev/null 2>&1; then
+  OTHERS="$(pgrep -fl "vigil web --host" 2>/dev/null | grep -v -- "--port ${PORT} " || true)"
+  if [[ -n "$OTHERS" ]]; then
+    echo -e "${YELLOW}Warning: another VIGIL dashboard instance is running:${NC}"
+    echo "$OTHERS"
+    echo -e "${YELLOW}Browser tabs opened from it keep a stale capability URL. Consider stopping it first.${NC}"
+  fi
+fi
+
 rm -f "$CAPABILITY_FILE"
 echo -e "${GREEN}Starting VIGIL with localhost-only access.${NC}"
 
