@@ -8,8 +8,11 @@ allows a runtime adapter to cause an external effect.
 from __future__ import annotations
 
 import fnmatch
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
 
 from vigil.agent.models import (
     ActionIntent,
@@ -45,10 +48,16 @@ class PolicyEngine:
         store: GovernanceStore,
         registry: CapabilityRegistry,
         config: PolicyConfig | None = None,
+        work_areas: Callable[[], Any] | None = None,
     ) -> None:
         self.store = store
         self.registry = registry
         self.config = config or PolicyConfig()
+        # Optional live provider of (path, "ro"|"rw") pairs describing the
+        # operator's registered work areas; consulted so a write inside a
+        # read-only area is held with a precise reason instead of a generic
+        # delegation hold.
+        self._work_areas = work_areas
 
     def decide(self, intent: ActionIntent, *, estimated_cost: float = 0.0) -> PolicyDecision:
         reasons: list[str] = []
@@ -89,6 +98,8 @@ class PolicyEngine:
         grant = self._resolve_grant(goal, intent)
         if intent.effect is not Effect.READ:
             if grant is None:
+                if self._target_in_read_only_area(intent):
+                    return self._decision(intent, Decision.HOLD, ("workarea.read_only",))
                 return self._decision(intent, Decision.HOLD, ("delegation.grant_required",), ("grant",))
             grant_reason = self._validate_grant(grant, intent, estimated_cost)
             if grant_reason:
@@ -165,6 +176,28 @@ class PolicyEngine:
         if grant is None or grant.owner_id != goal.owner_id:
             return None
         return grant
+
+    def _target_in_read_only_area(self, intent: ActionIntent) -> bool:
+        """True when the intent targets a file inside a read-only work area."""
+        if self._work_areas is None or intent.target.kind != "file":
+            return False
+        try:
+            areas = self._work_areas() or ()
+            target = Path(str(intent.target.locator)).resolve()
+        except Exception:  # noqa: BLE001 - a broken provider must never allow a write
+            return False
+        best: tuple[int, str] | None = None
+        for entry in areas:
+            path, mode = entry
+            try:
+                root = Path(str(path)).resolve()
+            except OSError:
+                continue
+            if target == root or target.is_relative_to(root):
+                length = len(root.parts)
+                if best is None or length > best[0]:
+                    best = (length, str(mode))
+        return best is not None and best[1] != "rw"
 
     def _validate_grant(self, grant: DelegationGrant, intent: ActionIntent, estimated_cost: float) -> str | None:
         now = datetime.now(UTC)

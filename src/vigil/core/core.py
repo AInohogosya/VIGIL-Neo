@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import json
 import threading
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from vigil.common.attachments import (
+    IMAGE_EXTENSIONS,
+    IMAGE_MEDIA_TYPES,
+    WEB_UPLOADS_DIR,
+    safe_attachment_name,
+)
 from vigil.common.clock import DEFAULT_CLOCK, Clock
 from vigil.common.context import context_path, load_context, save_context
 from vigil.common.demesne import atomic_write_text
@@ -107,6 +115,14 @@ class State:
     obsession_focus: dict[str, Any] | None = None
     tick_count: int = 0
     last_sleep_iso: str = ""
+    # Birth anchor for the sleep-pressure time term. Before the first sleep
+    # cycle completes there is no ``last_sleep_iso``; without this anchor the
+    # term stays zero and the pressure caps below the trigger threshold
+    # (fatigue 0.5 + loom 0.2 = 0.70 < 0.80), so the first sleep could never
+    # start. Seeded at first start — not backdated — so a restart never
+    # pushes an exhausted instance straight past the threshold, and persisted
+    # afterwards.
+    born_iso: str = ""
 
 
 class VigilCore:
@@ -126,7 +142,6 @@ class VigilCore:
         governed_orchestrator: Any | None = None,
         clock: Clock | None = None,
         sleep_runner: Any | None = None,
-        specialist_catalog_reply: Callable[[str, list[dict[str, Any]]], str | None] | None = None,
         deliberation_store: Any | None = None,
         initiative_engine: Any | None = None,
         executive_controller: Any | None = None,
@@ -149,10 +164,6 @@ class VigilCore:
         self.governed_orchestrator = governed_orchestrator
         self.clock = clock or DEFAULT_CLOCK
         self.sleep_runner = sleep_runner
-        # Availability, count, and names are runtime facts.  This optional
-        # responder handles those facts before the Cortex can fabricate an
-        # identity, on every input surface that reaches the core.
-        self._specialist_catalog_reply = specialist_catalog_reply
         # The store only governs durable, user-created deliberation sessions.
         # It does not expose a model's private reasoning to any surface.
         self.deliberation_store = deliberation_store
@@ -185,6 +196,13 @@ class VigilCore:
             self._pause_requested.clear()
         self.restore_state()
         self.restore_context()
+        # Seed the birth anchor at first sight, not from the hearth's creation
+        # time: an upgraded demesne could be days old, and backdating the
+        # anchor would push an exhausted instance straight past the sleep
+        # threshold on its first tick after restart. From here the pressure
+        # climbs gradually and the first cycle fires like any later one.
+        if not self.state.born_iso:
+            self.state.born_iso = self.clock.iso()
         if self.executive_controller is not None:
             recovered = self.executive_controller.lifecycle.recover_after_restart()
             self.loom.append(
@@ -247,6 +265,7 @@ class VigilCore:
                     obsession_focus=data.get("obsession_focus"),
                     tick_count=int(data.get("tick_count", 0)),
                     last_sleep_iso=str(data.get("last_sleep_iso", "")),
+                    born_iso=str(data.get("born_iso", "")),
                 )
             except (json.JSONDecodeError, TypeError, ValueError):
                 log.warning("state.json corrupt; starting fresh continuity state")
@@ -286,6 +305,7 @@ class VigilCore:
                     "obsession_focus": self.state.obsession_focus,
                     "tick_count": self.state.tick_count,
                     "last_sleep_iso": self.state.last_sleep_iso,
+                    "born_iso": self.state.born_iso,
                 },
                 indent=2,
                 sort_keys=True,
@@ -314,6 +334,7 @@ class VigilCore:
                 obsession_focus=state_data.get("obsession_focus"),
                 tick_count=int(state_data.get("tick_count", 0)),
                 last_sleep_iso=str(state_data.get("last_sleep_iso", "")),
+                born_iso=str(state_data.get("born_iso", "")),
             )
         vitals_data = data.get("vitals")
         if isinstance(vitals_data, dict):
@@ -353,6 +374,7 @@ class VigilCore:
                 "obsession_focus": self.state.obsession_focus,
                 "tick_count": self.state.tick_count,
                 "last_sleep_iso": self.state.last_sleep_iso,
+                "born_iso": self.state.born_iso,
             },
             "vitals": self.vitals.snapshot(),
             "candidates": [Bazaar.to_dict(focus) for focus in self.candidates],
@@ -545,45 +567,6 @@ class VigilCore:
                     context_key=event.context_key,
                 )
                 return
-            catalog_reply = (
-                self._specialist_catalog_reply(
-                    text,
-                    self._conversation_transcript(event.context_key),
-                )
-                if self._specialist_catalog_reply is not None
-                else None
-            )
-            if catalog_reply:
-                catalog_act = Act(
-                    type="speak",
-                    reason="runtime specialist catalog answer",
-                    params={
-                        "text": catalog_reply,
-                        "context_key": event.context_key,
-                        "reply_to_message_id": str(event.payload.get("message_id") or "").strip(),
-                        "reply_key": event.event_id,
-                    },
-                )
-                if self.governed_orchestrator is None:
-                    await self.executor.execute(catalog_act)
-                else:
-                    goal = self.governed_orchestrator.ensure_goal(
-                        correlation_key=f"event:{event.event_id}",
-                        title="Specialist catalog response",
-                        goal_text="Answer a runtime specialist catalog question.",
-                    )
-                    await self.governed_orchestrator.execute_act(
-                        goal_id=goal.id,
-                        act=catalog_act,
-                        requested_by="user",
-                        autonomous=False,
-                    )
-                self.loom.append(
-                    "event",
-                    "specialist catalog answered from runtime registry",
-                    context_key=event.context_key,
-                )
-                return
             focus = self._focus_from_intervention(event)
             self.bazaar.interrupt(focus)
             if event.salience >= OBSESSION_THRESHOLD:
@@ -748,12 +731,17 @@ class VigilCore:
         return True
 
     def _seconds_since_sleep(self) -> float:
-        if not self.state.last_sleep_iso:
+        """Seconds since the last completed sleep cycle.
+
+        A demesne that has never slept measures from its birth anchor instead
+        of pinning the value to zero; otherwise sleep pressure saturates below
+        ``SLEEP_PRESSURE_THRESHOLD`` and the first cycle can never trigger.
+        """
+        iso = self.state.last_sleep_iso or self.state.born_iso
+        if not iso:
             return 0.0
         try:
-            from datetime import datetime
-
-            last = datetime.fromisoformat(self.state.last_sleep_iso)
+            last = datetime.fromisoformat(iso)
             return max(0.0, (self.clock.utc() - last).total_seconds())
         except ValueError:
             return 0.0
@@ -1138,6 +1126,17 @@ class VigilCore:
     ) -> dict[str, Any]:
         from vigil.specialists.orchestrator import orchestrator_instructions
 
+        payload = dict(focus.payload or {})
+        attachments = self._focus_attachments(payload)
+        if attachments:
+            # Keep raw image bytes out of the text prompt: the cortex delivers
+            # them as dedicated image parts, and the payload only carries
+            # lightweight metadata for the model to read.
+            payload["attachments"] = [
+                {"name": item.get("name"), "media_type": item.get("media_type")}
+                for item in attachments
+            ]
+
         return {
             "creed": self.creed.read(),
             "instincts": (
@@ -1147,7 +1146,7 @@ class VigilCore:
                 + "\n\n" + orchestrator_instructions()
             ),
             "vitals": self.vitals.snapshot(),
-            "focus": {"id": focus.focus_id, "title": focus.title, "payload": focus.payload},
+            "focus": {"id": focus.focus_id, "title": focus.title, "payload": payload},
             "loom_window": [
                 entry
                 for entry in self.loom.window(120)
@@ -1171,7 +1170,49 @@ class VigilCore:
             "style_guidance": f"prose tuned to mood ({self.vitals.mood}); reports are terse and precise",
             "tool_result": tool_result,
             "continuation": continuation,
+            "attachments": attachments,
         }
+
+    def _focus_attachments(self, payload: dict[str, Any]) -> list[dict[str, Any]]:
+        """Resolve image attachments referenced by a focus payload.
+
+        Attachments are stored as files in the Demesne
+        (``hearth/web_uploads/<id>.<ext>``); this loads them and returns
+        base64 entries for the LLM request. Unreadable or unknown entries
+        are dropped so one broken attachment never blocks the message.
+        Raw bytes never enter the focus payload itself, which keeps them out
+        of the loom and persisted state.
+        """
+        raw = payload.get("attachments")
+        if not isinstance(raw, list):
+            return []
+        uploads = self.demesne_root.joinpath(*WEB_UPLOADS_DIR)
+        resolved: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            attachment_id = str(item.get("attachment_id") or "").strip()
+            media_type = str(item.get("media_type") or "").lower()
+            if not attachment_id or media_type not in IMAGE_MEDIA_TYPES:
+                continue
+            name = safe_attachment_name(attachment_id)
+            extension = IMAGE_EXTENSIONS.get(media_type)
+            if name is None or extension is None:
+                continue
+            path = uploads / f"{name}.{extension}"
+            try:
+                data = base64.b64encode(path.read_bytes()).decode("ascii")
+            except OSError:
+                log.warning("chat attachment %s could not be read; skipping", attachment_id)
+                continue
+            resolved.append(
+                {
+                    "media_type": media_type,
+                    "data": data,
+                    "name": str(item.get("name") or ""),
+                }
+            )
+        return resolved
 
     @property
     def thought_busy(self) -> bool:

@@ -216,6 +216,22 @@ class TestWebRuntimeConfig:
         assert transcript[0]["at"].endswith("+00:00")
         assert any(event["type"] == "speak" for event in rt.hub.snapshot()["history"])
 
+    def test_deliver_speak_stamps_matching_message_id(self, demesne):
+        """The reply id must be identical in the transcript and the SSE event
+        so a dashboard re-entry cannot render the same reply twice."""
+        import asyncio
+
+        rt = WebRuntime(_cfg_for(demesne))
+        asyncio.run(
+            rt.deliver_speak({"context_key": "web:local:session_default", "text": "I am here."})
+        )
+        transcript = rt.transcript()
+        speak_events = [
+            event for event in rt.hub.snapshot()["history"] if event["type"] == "speak"
+        ]
+        assert transcript[0]["message_id"]
+        assert speak_events[-1]["message_id"] == transcript[0]["message_id"]
+
     def test_safe_round_trip(self, demesne):
         rt = WebRuntime(_cfg_for(demesne))
         safe = rt.config_safe()
@@ -243,6 +259,24 @@ class TestWebRuntimeConfig:
         assert out["metronome"]["interval_min_seconds"] == 1.0
         assert out["metronome"]["interval_max_seconds"] == 60.0
         assert out["providers"]["purposes"]["cortex"] == "openai:gpt-4o"
+
+    def test_save_config_updates_thinking_level(self, demesne):
+        """The Model Center thinking-level control patches only its own key."""
+        cfg = _cfg_for(demesne)
+        rt = WebRuntime(cfg)
+        out = rt.save_config(data={"core": {"thinking_level": "high"}})
+        assert out["core"]["thinking_level"] == "high"
+        loaded = Config.load(cfg.path)
+        assert loaded.data["core"]["thinking_level"] == "high"
+
+    def test_save_config_refuses_unknown_thinking_level(self, demesne):
+        import pytest
+
+        from vigil.common.errors import ConfigRefusedError
+
+        rt = WebRuntime(_cfg_for(demesne))
+        with pytest.raises(ConfigRefusedError):
+            rt.save_config(data={"core": {"thinking_level": "maximum"}})
 
 
 class TestWebRuntimeSecrets:
@@ -417,6 +451,10 @@ class TestDashboardServer:
         assert 'id="streamFilters"' in html
         assert 'id="configYaml"' in html and 'id="reloadYaml"' in html
         assert "data-gloss" in html
+        # The LLM thinking level is configured inside the Model Center frame,
+        # next to provider/model, not only in the Behavior section.
+        model_center = html.split('id="model-center"')[1].split('id="provider-access"')[0]
+        assert 'id="modelThinkingLevel"' in model_center
         assert "prefers-reduced-motion" in httpx.get(url + "style.css").text
         css = httpx.get(url + "style.css").text
         assert "body,\nbody *" in css
@@ -458,6 +496,79 @@ class TestDashboardServer:
         assert r.status_code == 200
         safe = r.json()
         assert "yaml" in safe and "data" in safe
+        assert isinstance(safe.get("rev"), int)
+
+    def test_api_config_rejects_stale_base_rev(self, web_server):
+        """A full-config save based on an older revision must be refused.
+
+        Applying it would silently revert permissions changed in the meantime
+        (CUI, another tab) — the exact 'my grants vanished' defect.
+        """
+        url, rt = web_server
+        rt._cfg.set_tools_enabled(["shell"])
+        rt._persist_config()
+        r = httpx.post(
+            url + "api/config",
+            json={"data": {"threshold": {"max_daily_letters": 7}}, "base_rev": 0},
+        )
+        assert r.status_code == 409
+        body = r.json()
+        assert body["code"] == "stale_config"
+        assert rt._cfg.tools_enabled() == {"shell"}
+
+    def test_api_config_accepts_current_base_rev(self, web_server):
+        url, _ = web_server
+        rev = httpx.get(url + "api/config").json()["rev"]
+        r = httpx.post(
+            url + "api/config",
+            json={"data": {"threshold": {"max_daily_letters": 7}}, "base_rev": rev},
+        )
+        assert r.status_code == 200
+        assert r.json()["rev"] == rev + 1
+
+    def test_api_config_partial_patch_keeps_permissions(self, web_server):
+        """A behavior-form patch must not carry stale permission keys."""
+        url, rt = web_server
+        rt._cfg.set_tools_enabled(["shell"])
+        rt._persist_config()
+        r = httpx.post(
+            url + "api/config",
+            json={"data": {"threshold": {"max_daily_letters": 9}}},
+        )
+        assert r.status_code == 200
+        assert rt._cfg.tools_enabled() == {"shell"}
+        assert rt._cfg.get("threshold", "max_daily_letters") == 9
+
+    def test_api_permissions_save_bumps_config_rev(self, web_server):
+        """Permission writes participate in the same staleness contract."""
+        from types import SimpleNamespace
+
+        class FakeExecutor:
+            def __init__(self) -> None:
+                self.mode = "policy"
+
+            def current_mode(self) -> str:
+                return self.mode
+
+            def set_mode(self, mode: str) -> None:
+                self.mode = mode
+
+            def apply_sandbox_overrides(self, overrides: dict) -> None:
+                pass
+
+            def set_tools(self, tools: set[str]) -> None:
+                pass
+
+            def enabled_tools(self) -> set[str]:
+                return {"shell", "edit", "speak"}
+
+        url, rt = web_server
+        rt._runtime = SimpleNamespace(core=SimpleNamespace(executor=FakeExecutor()))
+        before = httpx.get(url + "api/config").json()["rev"]
+        r = httpx.post(_permissions_url(web_server), json={"mode": "auto"})
+        assert r.status_code == 200
+        after = httpx.get(url + "api/config").json()["rev"]
+        assert after == before + 1
 
     def test_api_lang_switch(self, web_server):
         url, rt = web_server
@@ -556,6 +667,39 @@ class TestDashboardServer:
         assert executor.tools == {"shell", "edit", "speak"}
         assert rt.cfg.tools_enabled() == {"shell", "edit", "speak"}
         assert permissions["mode"] == "auto"
+
+    def test_api_permissions_with_tools_persists_once(self, web_server, monkeypatch):
+        """One Apply click must not create two independent config writes."""
+        from types import SimpleNamespace
+
+        class FakeExecutor:
+            def __init__(self) -> None:
+                self.mode = "policy"
+                self.tools: set[str] = set()
+
+            def current_mode(self) -> str:
+                return self.mode
+
+            def set_mode(self, mode: str) -> None:
+                self.mode = mode
+
+            def set_tools(self, tools: set[str]) -> None:
+                self.tools = set(tools)
+
+        url, rt = web_server
+        executor = FakeExecutor()
+        rt._runtime = SimpleNamespace(core=SimpleNamespace(executor=executor))
+        writes: list[None] = []
+        monkeypatch.setattr(rt, "_persist_config", lambda: writes.append(None))
+
+        response = httpx.post(
+            url + "api/permissions",
+            json={"mode": "auto", "tools": ["shell", "edit"]},
+        )
+
+        assert response.status_code == 200
+        assert writes == [None]
+        assert executor.tools == {"shell", "edit"}
 
     def test_api_permissions_set_mode_and_overrides(self, web_server):
         from types import SimpleNamespace
@@ -699,6 +843,37 @@ class TestDashboardServer:
         assert "toolInputs.length" in source
         assert ": null;" in source
 
+    def test_behavior_save_sends_partial_patch_not_stale_snapshot(self):
+        """The behavior form must post only the keys it manages.
+
+        Posting the whole config snapshot silently reverted permissions that
+        changed elsewhere (CUI, another tab) after the page was loaded — the
+        reported 'grants vanished without touching settings' defect.
+        """
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "const patch = {};" in source
+        assert "await saveConfig({ data: patch }" in source
+        assert "{ data: cfgData }" not in source
+
+    def test_yaml_save_guards_with_config_revision(self):
+        """A full-YAML write must carry the revision it was loaded at."""
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "payload.base_rev = state.configRev" in source
+        assert 'data.code === "stale_config"' in source
+
+    def test_permission_screen_keeps_unsaved_edits_on_background_refresh(self):
+        """state.sync re-renders must not flip toggles the operator has not
+        applied yet; the unsaved state stays visible until apply."""
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "if (permDirty && !force) return;" in source
+        assert "if (behaviorDirty) return;" in source
+        assert 'id="permDirtyBadge"' in (Path(__file__).resolve().parents[1] / "src/vigil/web/static/index.html").read_text(encoding="utf-8")
+
+    def test_unsaved_and_stale_strings_translated_everywhere(self):
+        for lang, table in TRANSLATIONS.items():
+            assert "perm_unsaved" in table, f"missing perm_unsaved in {lang}"
+            assert "config_stale_reload" in table, f"missing config_stale_reload in {lang}"
+
     def test_sse_stream_authenticates_with_capability_token(self):
         """EventSource cannot send headers and outlives the session cookie, so
         the stream URL must carry the capability token itself."""
@@ -720,6 +895,13 @@ class TestDashboardServer:
     def test_permissions_save_surfaces_http_errors(self):
         source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
         assert "`HTTP ${res.status}`" in source
+
+    def test_permissions_save_reconciles_lost_responses(self):
+        """A reset socket may lose the response after the server committed it."""
+        source = (Path(__file__).resolve().parents[1] / "src/vigil/web/static/app.js").read_text(encoding="utf-8")
+        assert "const readBackSavedPermissions" in source
+        assert "matchesSavedPayload(current)" in source
+        assert "attempt < 3" in source
 
     def test_session_invalid_banner_translated_everywhere(self):
         for lang, table in TRANSLATIONS.items():

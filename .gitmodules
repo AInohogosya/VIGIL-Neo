@@ -1,0 +1,4 @@
+[submodule "Flamingo"]
+	path = Flamingo
+	url = https://github.com/AInohogosya/Flamingo.git
+	branch = main

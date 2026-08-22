@@ -54,6 +54,7 @@ from vigil.common.config import Config
 from vigil.common.demesne import demesne_exists
 from vigil.common.log import configure_logging, get_logger
 from vigil.common.naming import display_name
+from vigil.executor.workareas import WorkAreaManager
 
 log = get_logger("cli")
 
@@ -1185,12 +1186,8 @@ def _build_core_runtime(
     from vigil.savant.savant import SavantSupervisor
     from vigil.sensorium.sensorium import Sensorium
     from vigil.sleep.sleep import SleepPipeline
-    from vigil.specialists.orchestrator import (
-        SpecialistDelegateRouter,
-        is_specialist_inventory_followup,
-        is_specialist_inventory_question,
-        specialist_inventory_response,
-    )
+    from vigil.specialists.flamingo import default_flamingo_executors
+    from vigil.specialists.orchestrator import SpecialistDelegateRouter
     from vigil.specialists.service import SpecialistService
     from vigil.undercurrent.undercurrent import Undercurrent
 
@@ -1217,8 +1214,8 @@ def _build_core_runtime(
     vitals = Vitals.load(root)
     bazaar = Bazaar()
 
-    async def llm(prompt: str, purpose: str) -> str:
-        return await registry.complete(purpose, prompt)
+    async def llm(prompt: str, purpose: str, images: list[dict[str, str]] | None = None) -> str:
+        return await registry.complete(purpose, prompt, images=images)
 
     async def deny(_act: Any) -> Approval:
         return Approval(approved=False)
@@ -1253,30 +1250,10 @@ def _build_core_runtime(
     savant_supervisor = SavantSupervisor(demesne_root=root)
     action_workspace = Path(os.environ.get("VIGIL_ACTION_WORKSPACE", str(root))).expanduser().resolve()
     action_workspace.mkdir(parents=True, exist_ok=True)
-    specialist_service = SpecialistService(memory=memory, complete=None if dry else llm)
+    specialist_service = SpecialistService(
+        memory=memory, complete=None if dry else llm, executors=default_flamingo_executors()
+    )
     specialist_router = SpecialistDelegateRouter(specialist_service)
-
-    def specialist_catalog_reply(
-        text: str,
-        conversation: list[dict[str, Any]],
-    ) -> str | None:
-        messages = [
-            {
-                "kind": "user" if turn.get("role") == "user" else "vigil",
-                "text": str(turn.get("content", "")),
-            }
-            for turn in conversation
-        ]
-        if not (
-            is_specialist_inventory_question(text)
-            or is_specialist_inventory_followup(text, messages)
-        ):
-            return None
-        return specialist_inventory_response(
-            text,
-            lang="ja" if not text.isascii() else "en",
-            provider_ready=specialist_service.enabled,
-        )
     governance_store = GovernanceStore(memory)
     agency_store = AgencyStore(governance_store)
     agency_enabled = bool(cfg.get("agency", "enabled", default=False))
@@ -1300,10 +1277,18 @@ def _build_core_runtime(
     executor.set_mode(cfg.permission_mode)
     executor.set_tools(cfg.tools_enabled())
     executor.set_autonomy_policy(cfg.autonomy_action_policy())
+    work_area_manager = WorkAreaManager(
+        demesne_root=root,
+        executor=executor,
+        store=governance_store,
+        primary_workspace=action_workspace,
+    )
+    work_area_manager.ensure_primary()
     governed_orchestrator = GoalOrchestrator(
         store=governance_store,
         executor=executor,
         owner_id="local-owner",
+        work_areas=work_area_manager.area_modes,
     )
     lifecycle = EngagementLifecycle(store=agency_store, orchestrator=governed_orchestrator)
     initiative = InitiativeEngine(store=agency_store, enabled=agency_enabled)
@@ -1334,7 +1319,6 @@ def _build_core_runtime(
         executor=executor,
         governed_orchestrator=governed_orchestrator,
         sleep_runner=sleep_runner,
-        specialist_catalog_reply=specialist_catalog_reply,
         deliberation_store=deliberation_store,
         initiative_engine=initiative if agency_enabled else None,
         executive_controller=executive,
@@ -1442,6 +1426,7 @@ class _ChatBridge:
 
     CUI_CONTEXT = "cui:local:session_default"
     display_providers = ("openai", "anthropic", "mistral", "ollama", "nim")
+    thinking_levels = ("low", "medium", "high")
 
     def __init__(self, cfg: Config, *, approvals: Any | None = None) -> None:
         from vigil.cui.app import ApprovalCenter
@@ -1693,6 +1678,32 @@ class _ChatBridge:
         log.info("cui: cortex bound -> %s:%s", self._provider, model_id)
         self.emit_message("system", f"cortex bound to {self._provider}:{model_id}")
 
+    # --- thinking level -------------------------------------------------------
+    def thinking_level(self) -> str:
+        return str(self._cfg.get("core", "thinking_level", default="medium"))
+
+    def thinking_options(self) -> list[tuple[str, str]]:
+        descriptions = {
+            "low": "fastest replies, minimal reasoning",
+            "medium": "balanced reasoning (default)",
+            "high": "deepest reasoning, slower responses",
+        }
+        current = self.thinking_level()
+        return [
+            (level, f"{descriptions[level]} (current)" if level == current else descriptions[level])
+            for level in self.thinking_levels
+        ]
+
+    def select_thinking_level(self, level: str) -> None:
+        if level not in self.thinking_levels:
+            raise ValueError("thinking level must be low, medium, or high")
+        self._cfg.data.setdefault("core", {})["thinking_level"] = level
+        # Persist like every other operator decision so a restart cannot
+        # silently revert it.
+        self._persist_cfg()
+        log.info("cui: thinking level set to %s", level)
+        self.emit_message("system", f"thinking level set to {level}")
+
     # --- approvals ------------------------------------------------------------
     def pending_approvals(self) -> list[dict[str, Any]]:
         return self._approvals.pending()
@@ -1719,12 +1730,17 @@ class _ChatBridge:
             raise RuntimeError("no executor available")
         executor.set_mode(mode)
         self._cfg.set_permission_mode(mode)
-        if self._cfg.path is not None:
-            self._cfg.save(self._cfg.path)
+        self._persist_cfg()
         if hasattr(executor, "apply_sandbox_overrides"):
             executor.apply_sandbox_overrides(self._cfg.sandbox_overrides())
         self.emit_message("system", f"permission mode set to {mode}")
         return self.permission_mode()
+
+    def _persist_cfg(self) -> None:
+        """Persist permission decisions so a restart cannot silently revert them."""
+        path = self._cfg.path or (self._cfg.demesne_root / "hearth" / "config.yaml")
+        self._cfg.path = path
+        self._cfg.save(path)
 
     # --- tool capabilities ---------------------------------------------------
     def tool_catalog(self) -> list[dict]:
@@ -1754,6 +1770,9 @@ class _ChatBridge:
         if hasattr(executor, "set_tools"):
             executor.set_tools(tools)
         self._cfg.set_tools_enabled(sorted(tools))
+        # Persist exactly like the web dashboard does; an in-memory-only
+        # grant used to vanish on the next VIGIL restart.
+        self._persist_cfg()
         self.emit_message(
             "system",
             f"tools updated: {'enabled' if tools else 'disabled all'} "

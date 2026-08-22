@@ -8,6 +8,7 @@ without changing the Executor's low-level adapters.
 from __future__ import annotations
 
 import fnmatch
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -78,13 +79,16 @@ class GoalOrchestrator:
         executor: Executor,
         owner_id: str = "local-owner",
         policy: PolicyEngine | None = None,
+        work_areas: Callable[[], Any] | None = None,
     ) -> None:
         self.store = store
         self.executor = executor
         self.owner_id = owner_id
         self.registry = CapabilityRegistry(store)
         register_builtin_capabilities(self.registry)
-        self.policy = policy or PolicyEngine(store=store, registry=self.registry)
+        self.policy = policy or PolicyEngine(
+            store=store, registry=self.registry, work_areas=work_areas
+        )
         self.memory_governor = MemoryGovernor(store)
         self.improvement_governor = ImprovementGovernor(store)
         self.circuit_breaker = CircuitBreaker(store)

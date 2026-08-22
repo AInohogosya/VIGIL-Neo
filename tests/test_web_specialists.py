@@ -69,42 +69,20 @@ def test_specialist_routes_and_assets_are_registered() -> None:
     assert 'fetch("/api/specialists")' in app
 
 
-def test_web_chat_answers_specialist_inventory_without_cortex(tmp_path) -> None:
-    cfg = Config()
-    cfg.data["demesne_root"] = str(tmp_path)
-    runtime = WebRuntime(cfg)
-    runtime._core = object()
-
-    result = runtime.chat(
-        "How many specialist subagents are available?",
-        message_id="specialist-inventory",
-    )
-
-    assert result == {
-        "ok": True,
-        "deterministic": True,
-        "source": "runtime_registry",
-    }
-    messages = runtime.pending_lines()
-    assert [message["kind"] for message in messages[-2:]] == ["user", "vigil"]
-    assert "5 registered specialist domains" in messages[-1]["text"]
-    assert "medical (requires authenticated clinician role" in messages[-1]["text"]
-    assert "Seven" not in messages[-1]["text"]
-
-
 def test_web_runtime_exposes_runtime_specialist_catalog(tmp_path) -> None:
     cfg = Config()
     cfg.data["demesne_root"] = str(tmp_path)
 
     catalog = WebRuntime(cfg).specialist_inventory()
 
-    assert catalog["count"] == 5
+    assert catalog["count"] == 6
     assert [item["id"] for item in catalog["specialists"]] == [
         "sales",
         "cybersecurity",
         "research",
         "medical",
         "coding",
+        "flamingo",
     ]
 
 

@@ -12,7 +12,9 @@ from vigil.common.schema import Act, Thought, validate_act
 
 log = get_logger("cortex")
 
-LLMComplete = Callable[[str, str], Awaitable[str]]
+# The primary LLM callable. ``images`` is optional keyword input so injected
+# test doubles with the historical two-argument signature keep working.
+LLMComplete = Callable[..., Awaitable[str]]
 
 # Appended when a previous reply could not be parsed, so the retry steers the
 # model back to the required JSON object instead of letting it drift again.
@@ -57,6 +59,7 @@ class Cortex:
         style_guidance: str,
         tool_result: dict[str, Any] | None = None,
         continuation: bool = False,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> str:
         parts = [
             "=== THE CREED ===",
@@ -110,6 +113,18 @@ class Cortex:
                 "Do not repeat the completed tool act. Emit the next concrete act(s), "
                 "including a speak act when the task is complete.",
             ])
+        if attachments:
+            described = ", ".join(
+                str(item.get("name") or item.get("media_type") or "image")
+                for item in attachments[:8]
+            )
+            parts.extend([
+                "",
+                "=== ATTACHED IMAGES ===",
+                f"The focus carries {len(attachments)} image attachment(s): {described}. "
+                "The actual image data is delivered with this request; read it from "
+                "the images provided to you rather than from the JSON above.",
+            ])
         return "\n".join(parts)
 
     async def think(self, prompt: dict[str, Any]) -> Thought | str:
@@ -125,8 +140,14 @@ class Cortex:
         self._thinking = True
         raw = ""
         attempts = self.parse_retries + 1
+        attachments = [item for item in (prompt.get("attachments") or []) if isinstance(item, dict)]
+        prompt = {key: value for key, value in prompt.items() if key != "attachments"}
+        attachment_meta = [
+            {"name": item.get("name"), "media_type": item.get("media_type")}
+            for item in attachments
+        ]
         try:
-            text = await self.llm(self.compose_prompt(**prompt), "cortex")
+            text = await self._call_llm(self.compose_prompt(**prompt, attachments=attachment_meta), attachments)
             for attempt in range(attempts):
                 if not isinstance(text, str):
                     text = str(text)
@@ -145,9 +166,12 @@ class Cortex:
                             attempts,
                             exc,
                         )
-                        text = await self.llm(
-                            self.compose_prompt(**prompt) + RETRY_HINT + f"\nPrevious validation error: {exc}", "cortex"
+                        retry_prompt = (
+                            self.compose_prompt(**prompt, attachments=attachment_meta)
+                            + RETRY_HINT
+                            + f"\nPrevious validation error: {exc}"
                         )
+                        text = await self._call_llm(retry_prompt, attachments)
                         continue
                     log.warning(
                         "cortex output garbled after %d attempts (%s); storing as murmur",
@@ -170,6 +194,29 @@ class Cortex:
             return raw or f"murmur: cortex failure ({type(exc).__name__})"
         finally:
             self._thinking = False
+
+    async def _call_llm(self, text: str, attachments: list[dict[str, Any]]) -> str:
+        """Call the injected LLM, passing image data only when present.
+
+        Legacy two-argument callables (tests, alternate runtimes) keep
+        working: when they reject the ``images`` keyword the call is retried
+        without it and a warning notes that images were dropped.
+        """
+        assert self.llm is not None
+        if not attachments:
+            return await self.llm(text, "cortex")
+        images = [
+            {"media_type": str(item.get("media_type") or "image/png"), "data": str(item.get("data") or "")}
+            for item in attachments
+            if item.get("data")
+        ]
+        if not images:
+            return await self.llm(text, "cortex")
+        try:
+            return await self.llm(text, "cortex", images=images)
+        except TypeError:
+            log.warning("bound llm callable ignores image attachments; continuing text-only")
+            return await self.llm(text, "cortex")
 
     @staticmethod
     def _parse(text: str) -> Thought:

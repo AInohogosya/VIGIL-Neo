@@ -21,6 +21,7 @@ DOMAIN_RULES = {
     "research": """Use source IDs and locators for every important claim. Search for counter-evidence and limitations. If a source cannot support a claim, mark it not_confirmed.""",
     "medical": """You support qualified clinicians only. Do not diagnose, prescribe, change medication, make final urgency judgments, or issue unsupervised patient instructions. Preserve uncertainty, negative findings, units, timing, and missing data. All output requires clinician review.""",
     "coding": """You assist with software engineering. Produce review findings, test plans, and unified-diff drafts only. Do not write files, run commands, expose secrets, deploy, or claim a patch has been applied.""",
+    "flamingo": """You operate a real browser only through the Flamingo structured-action API. Report the actual run receipt exactly: status, steps, URL, extracted facts, and errors. Never claim a page visit, click, or extraction that the receipt does not show. If a page blocks automation or requires credentials, report it as unknown instead of evading protections.""",
 }
 
 OUTPUT_SHAPES = {
@@ -29,6 +30,7 @@ OUTPUT_SHAPES = {
     "research": {"protocol": {"research_object": "", "scope": "", "assumptions": [""]}, "claim_ledger": [{"claim": "", "status": "supported|mixed|not_confirmed", "citations": [{"evidence_id": "", "locator": "", "relation": "supports|contradicts|qualifies|contextualizes"}]}], "limitations": [""], "counter_evidence": [""], "report": {"background": "", "methods": "", "results": "", "limitations": "", "conclusion": ""}},
     "medical": {"summary": {"patient_statements": [""], "normalized_findings": [""], "important_negative_findings": [""], "unresolved_items": [""]}, "guideline_candidates": [{"title": "", "evidence_id": "", "locator": "", "applicability": ""}], "medication_warnings": [{"severity": "low|moderate|high|critical", "finding": "", "evidence_id": "", "verification_method": "", "false_positive_possibility": ""}], "uncertainty": [""], "review_required": True, "emergency_escalation": {"required": False, "instruction": ""}},
     "coding": {"findings": [{"severity": "low|medium|high|critical", "file": "", "line": "", "issue": "", "recommendation": ""}], "architecture": {"summary": "", "risks": [""], "alternatives": [""]}, "patch_draft": "", "test_plan": [{"name": "", "purpose": "", "steps": [""]}], "unknowns": [""], "apply_status": "draft_only"},
+    "flamingo": {"agent": "flamingo", "status": "completed|failed|aborted", "task_id": "", "steps": 0, "duration_seconds": 0.0, "url": "", "result": "", "facts": {}, "unknowns": [""], "user_action_required": False, "user_action_instructions": [""], "warnings": [""]},
 }
 
 

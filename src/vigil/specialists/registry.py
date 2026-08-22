@@ -105,6 +105,22 @@ SPECIALIST_REGISTRY: tuple[SpecialistDescriptor, ...] = (
         forbidden=("file writes", "command execution", "secret access", "deployment"),
         requires_review_for=("patch_draft",),
     ),
+    SpecialistDescriptor(
+        id="flamingo",
+        label="Flamingo Browser",
+        label_ja="Flamingo ブラウザ操作",
+        purpose="bounded browser operation executed by the local Flamingo browser agent",
+        task_types=("observe", "extract", "run_task"),
+        allowed_roles=("operator", "researcher", "developer", "auditor"),
+        forbidden=(
+            "CAPTCHA or anti-bot evasion",
+            "domains on Flamingo's denylist",
+            "credential entry",
+            "personal browser profile access",
+            "unapproved file uploads",
+        ),
+        requires_review_for=("run_task",),
+    ),
 )
 
 SPECIALISTS_BY_ID: dict[Domain, SpecialistDescriptor] = {

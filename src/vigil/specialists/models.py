@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-Domain = Literal["sales", "cybersecurity", "research", "medical", "coding"]
+Domain = Literal["sales", "cybersecurity", "research", "medical", "coding", "flamingo"]
 TaskStatus = Literal["queued", "running", "completed", "failed", "needs_review"]
 ApprovalStatus = Literal["pending", "approved", "rejected", "expired", "executed"]
 

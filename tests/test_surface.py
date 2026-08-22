@@ -72,3 +72,20 @@ def test_launch_cui_terminal_returns_copyable_command_without_terminal(monkeypat
     assert "run the command shown below" in result["error"]
     assert "vigil.cli cui" in result["command"]
     assert "Demesne with spaces" in result["command"]
+
+
+def test_settings_report_shows_thinking_level(tmp_path: Path):
+    from types import SimpleNamespace
+
+    from vigil.common.config import Config
+    from vigil.surface import SurfaceController
+
+    cfg = Config()
+    cfg.data["core"]["thinking_level"] = "high"
+    bridge = SimpleNamespace(
+        status=lambda: {"permission_mode": "policy", "purposes": {}},
+        tools_enabled=lambda: set(),
+    )
+    report = SurfaceController(cfg, object(), bridge).settings_report()
+    assert "thinking    high" in report
+    assert "/thinking" in report

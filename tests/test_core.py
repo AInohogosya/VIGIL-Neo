@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import timedelta
 
 import pytest
 
@@ -558,6 +559,76 @@ def test_explicit_no_reply_request_is_respected(demesne):
 
         asyncio.run(scenario())
         assert hits == [1]
+
+    def test_born_iso_seeded_and_used_before_first_sleep(self, demesne):
+        """A never-slept demesne measures the sleep-pressure time term from
+        its birth anchor instead of pinning it to zero (Section 7.3)."""
+
+        async def scenario():
+            core = _core(demesne)
+            await core.start()
+            assert core.state.born_iso
+            # The anchor is seeded at first start, never backdated: a restart
+            # must not push an exhausted instance straight into sleep.
+            assert core._seconds_since_sleep() < 10
+            core.state.born_iso = (
+                core.clock.utc() - timedelta(hours=3)
+            ).isoformat().replace("+00:00", "Z")
+            assert core._seconds_since_sleep() == pytest.approx(3 * 3600, abs=5)
+            # An explicit sleep timestamp always wins over the birth anchor.
+            core.state.last_sleep_iso = (
+                core.clock.utc() - timedelta(minutes=1)
+            ).isoformat().replace("+00:00", "Z")
+            assert core._seconds_since_sleep() == pytest.approx(60, abs=5)
+            await core.stop()
+
+        asyncio.run(scenario())
+
+    def test_first_sleep_triggers_without_prior_sleep(self, demesne):
+        """Regression: with no last_sleep_iso the pressure saturated at 0.70,
+        below the 0.80 threshold, so VIGIL could never fall asleep. Once
+        enough runtime has accumulated on the birth anchor, the first cycle
+        fires like any later one."""
+
+        class FakeSleepRunner:
+            def __init__(self):
+                self.hits = 0
+
+            async def run_cycle(self, core):
+                self.hits += 1
+
+        async def scenario():
+            runner = FakeSleepRunner()
+            core = _core(demesne, sleep_runner=runner)
+            await core.start()
+            core.vitals.fatigue = 1.0
+            core.state.born_iso = (
+                core.clock.utc() - timedelta(days=2)
+            ).isoformat().replace("+00:00", "Z")
+            pressure = core.vitals.compute_sleep_pressure(
+                loom_size=core.loom.size(), time_since_sleep=core._seconds_since_sleep()
+            )
+            assert pressure >= 0.80
+            await core.handle_tick(
+                Tick(
+                    tick_id="tick_sleep_regression",
+                    timestamp="2026-08-10T09:00:00Z",
+                    arousal=0.5,
+                    interval_seconds=0.0,
+                    pending_events_count=0,
+                )
+            )
+            task = core._sleep_task
+            assert task is not None
+            await task
+            assert core._sleep_task is None
+            await core.stop()
+            return runner, core
+
+        runner, core = asyncio.run(scenario())
+        assert runner.hits == 1
+        assert core.vitals.fatigue == 0.05
+        assert core.state.last_sleep_iso
 
 
 class TestContextPersistence:

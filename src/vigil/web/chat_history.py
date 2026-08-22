@@ -33,6 +33,7 @@ class WebChatHistory:
         text: str,
         at: str | None = None,
         message_id: str | None = None,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> bool:
         if kind not in {"user", "vigil"}:
             raise ValueError(f"invalid web chat message kind: {kind}")
@@ -49,9 +50,12 @@ class WebChatHistory:
                 raise ValueError("web chat message timestamp must include a timezone")
 
         normalized_message_id = str(message_id or "").strip()
-        message = {"kind": kind, "text": str(text), "at": at}
+        message: dict[str, Any] = {"kind": kind, "text": str(text), "at": at}
         if normalized_message_id:
             message["message_id"] = normalized_message_id
+        attachment_meta = _clean_attachments(attachments)
+        if attachment_meta:
+            message["attachments"] = attachment_meta
         with self._lock:
             if normalized_message_id and normalized_message_id in self._message_ids:
                 return False
@@ -72,6 +76,11 @@ class WebChatHistory:
     def messages(self) -> list[dict[str, Any]]:
         with self._lock:
             return list(self._messages)
+
+    def has_message(self, message_id: str) -> bool:
+        """Whether this client-supplied id was already recorded (retry guard)."""
+        with self._lock:
+            return bool(message_id) and message_id in self._message_ids
 
     def _load(self) -> list[dict[str, Any]]:
         if not self._path.exists():
@@ -95,5 +104,35 @@ class WebChatHistory:
                     message_id = record.get("message_id")
                     if isinstance(message_id, str) and message_id:
                         message["message_id"] = message_id
+                    attachment_meta = _clean_attachments(record.get("attachments"))
+                    if attachment_meta:
+                        message["attachments"] = attachment_meta
                     messages.append(message)
         return messages[-WEB_CHAT_HISTORY_LIMIT:]
+
+
+def _clean_attachments(raw: Any) -> list[dict[str, Any]]:
+    """Keep only lightweight image metadata in the transcript.
+
+    Raw bytes never belong in the append-only JSONL; entries reference
+    stored files by id instead.
+    """
+    if not isinstance(raw, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for item in raw[:8]:
+        if not isinstance(item, dict):
+            continue
+        attachment_id = item.get("attachment_id")
+        media_type = str(item.get("media_type") or "")
+        if not isinstance(attachment_id, str) or not attachment_id.strip():
+            continue
+        entry: dict[str, Any] = {
+            "attachment_id": attachment_id.strip()[:128],
+            "media_type": media_type,
+        }
+        name = item.get("name")
+        if isinstance(name, str) and name.strip():
+            entry["name"] = name.strip()[:128]
+        cleaned.append(entry)
+    return cleaned

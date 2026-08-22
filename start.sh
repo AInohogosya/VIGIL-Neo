@@ -130,6 +130,30 @@ if command -v pgrep >/dev/null 2>&1; then
   fi
 fi
 
+# The pid file can vanish (reboot, /tmp cleanup) while the dashboard process
+# survives, so the "already running" check above passes and a fresh start
+# collides with Errno 48. Detect any listener still bound to the port and stop
+# it when it belongs to VIGIL; otherwise fail fast instead of fighting over it.
+if command -v lsof >/dev/null 2>&1; then
+  STALE_PIDS="$(lsof -nP -t -iTCP:"${PORT}" -sTCP:LISTEN 2>/dev/null || true)"
+  if [[ -n "$STALE_PIDS" ]]; then
+    OWNERS="$(ps -p ${STALE_PIDS//$'\n'/ } -o command= 2>/dev/null || true)"
+    if grep -qi 'vigil' <<<"$OWNERS"; then
+      echo -e "${YELLOW}Stopping a stale VIGIL dashboard still bound to port ${PORT}...${NC}"
+      kill $STALE_PIDS 2>/dev/null || true
+      for _ in {1..20}; do
+        kill -0 $STALE_PIDS 2>/dev/null || break
+        sleep 0.1
+      done
+      kill -9 $STALE_PIDS 2>/dev/null || true
+    else
+      echo -e "${RED}Port ${PORT} is used by another program:${NC}"
+      echo "$OWNERS"
+      exit 1
+    fi
+  fi
+fi
+
 rm -f "$CAPABILITY_FILE"
 echo -e "${GREEN}Starting VIGIL with localhost-only access.${NC}"
 

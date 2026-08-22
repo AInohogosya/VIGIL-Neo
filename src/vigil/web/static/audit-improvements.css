@@ -127,6 +127,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .audit-confirm-dialog .danger-btn { min-width: 112px; }
 .audit-inline-success { color: var(--accent-strong); font-size: 12px; margin-top: 8px; }
 
+.workarea-list { display: grid; gap: 8px; margin: 10px 0; }
+.workarea-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--panel-2) 60%, transparent); }
+.workarea-path { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
+.workarea-badge { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-dim); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; vertical-align: middle; }
+.workarea-mode { max-width: 170px; }
+.workarea-remove { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+.workarea-add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.workarea-add input[type="text"], .workarea-add input:not([type]) { flex: 1 1 260px; }
+.workarea-add select { max-width: 180px; }
+
 @media (max-width: 1020px) {
   .audit-ops-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .audit-ops-status { grid-column: span 2; }

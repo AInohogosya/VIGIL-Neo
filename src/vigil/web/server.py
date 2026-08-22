@@ -32,9 +32,13 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import yaml
 
+from vigil.common.attachments import (
+    WEB_UPLOADS_DIR,
+    attachment_media_type,
+)
 from vigil.common.errors import ConfigRefusedError
 from vigil.common.log import get_logger
-from vigil.web.runtime import WebRuntime, get_gateway
+from vigil.web.runtime import ConfigStaleError, WebRuntime, get_gateway
 
 log = get_logger("web.server")
 
@@ -53,6 +57,9 @@ MIME_TYPES: dict[str, str] = {
 INDEX_FILE = "index.html"
 STATIC_DIR: str | None = None
 MAX_JSON_BODY_BYTES = 64 * 1024
+# Chat with image attachments: base64 inflates bytes by ~4/3, so the cap is
+# the 12 MB attachment budget plus JSON overhead headroom.
+MAX_CHAT_BODY_BYTES = 24 * 1024 * 1024
 DASHBOARD_COOKIE = "vigil_dashboard_capability"
 DASHBOARD_ROLES = ("operator", "sales_rep", "soc_analyst", "researcher", "developer")
 DASHBOARD_AUTH_PATHS = frozenset({"/", "/index.html", "/specialists", "/specialists.html"})
@@ -141,7 +148,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._send_specialists_shell()
       if path == "/api/i18n":
         return self._json(self.server.runtime.translations())
-      if path in ("/app.js", "/style.css", "/static-copy.js", "/audit-improvements.js", "/audit-improvements.css", "/model-provider-rebuild.css", "/specialists.js", "/specialists.css", "/favicon.svg", "/favicon-reply.svg", "/favicon.ico"):
+      if path == "/api/branding":
+        return self._json(self.server.runtime.branding())
+      if path in ("/app.js", "/style.css", "/static-copy.js", "/brand.js", "/audit-improvements.js", "/audit-improvements.css", "/model-provider-rebuild.css", "/specialists.js", "/specialists.css", "/favicon.svg", "/favicon-reply.svg", "/favicon.ico"):
         return self._send_static(path.lstrip("/"))
       if path.startswith("/sounds/") or path.startswith("/assets/"):
         return self._send_static(path.lstrip("/"))
@@ -162,6 +171,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._json(self.server.runtime.config_safe())
       if path == "/api/permissions":
         return self._json(self.server.runtime.get_permissions())
+      if path == "/api/work-areas":
+        return self._json(self.server.runtime.get_work_areas())
       if path == "/api/secrets":
         return self._json(self.server.runtime.secrets_status())
       if path == "/api/bindings":
@@ -183,6 +194,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._json({"providers": self.server.runtime.provider_catalog()})
       if path == "/api/transcript":
         return self._json({"messages": self.server.runtime.transcript(limit=80)})
+      parts = path.split("/", 3)
+      if len(parts) == 4 and parts[1:3] == ["api", "attachment"]:
+        return self._send_attachment(unquote(parts[3]))
       if path == "/api/approvals":
         return self._json({"pending": self.server.runtime.pending_approvals()})
       if path == "/api/specialists/catalog":
@@ -227,7 +241,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
       length = int(self.headers.get("Content-Length", 0))
     except ValueError:
       length = 0
-    if 0 < length <= MAX_JSON_BODY_BYTES:
+    if 0 < length <= MAX_CHAT_BODY_BYTES:
       self.rfile.read(length)
 
   def do_POST(self) -> None:  # noqa: N802
@@ -244,7 +258,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
       if path == "/webhook/wechat":
         return self._run_async_webhook(self._webhook_wechat_receive())
       try:
-        body = self._read_json()
+        body = self._read_json(
+          max_bytes=MAX_CHAT_BODY_BYTES if path == "/api/chat" else MAX_JSON_BODY_BYTES
+        )
       except (UnicodeDecodeError, ValueError):
         return self._json({"error": "invalid JSON body"}, status=400)
       if path == "/api/operator-action":
@@ -272,6 +288,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
               body.get("text", body.get("message", "")),
               at=body.get("at"),
               message_id=body.get("message_id"),
+              attachments=body.get("attachments"),
             ))
         except ValueError as exc:
           return self._json({"error": str(exc)}, status=400)
@@ -330,10 +347,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
       if path == "/api/config":
         try:
           saved = self.server.runtime.save_config(
-            yaml_text=body.get("yaml"), data=body.get("data")
+            yaml_text=body.get("yaml"), data=body.get("data"),
+            base_rev=body.get("base_rev"),
           )
           self.server.runtime.hub.emit({"type": "state.sync"})
-          return self._json({"ok": True, "data": saved})
+          return self._json({"ok": True, "data": saved, "rev": self.server.runtime.config_rev})
+        except ConfigStaleError as exc:
+          # The editor was loaded before an unrelated settings change; saving
+          # would revert that change, so the client must reload instead.
+          return self._json({"error": str(exc), "code": "stale_config"}, status=409)
         except ConfigRefusedError as exc:
           return self._json({"error": str(exc)}, status=403)
         except (TypeError, ValueError, yaml.YAMLError) as exc:
@@ -350,6 +372,15 @@ class DashboardHandler(BaseHTTPRequestHandler):
           return self._json({"error": str(exc)}, status=400)
         self.server.runtime.hub.emit({"type": "state.sync"})
         return self._json({"ok": True, "key": key, "deleted": bool(body.get("delete"))})
+      if path == "/api/branding":
+        try:
+          result = self.server.runtime.set_display_name(body.get("display_name"))
+        except (TypeError, ValueError) as exc:
+          return self._json({"error": str(exc)}, status=400)
+        except ConfigRefusedError as exc:
+          return self._json({"error": str(exc)}, status=403)
+        self.server.runtime.hub.emit({"type": "state.sync"})
+        return self._json(result)
       if path == "/api/lang":
         lang = body.get("lang")
         if not isinstance(lang, str) or lang not in self.server.runtime.translations()["supported"]:
@@ -371,6 +402,20 @@ class DashboardHandler(BaseHTTPRequestHandler):
           return self._json({"error": "permission update failed"}, status=500)
         self.server.runtime.hub.emit({"type": "state.sync"})
         return self._json({"ok": True, "permissions": result})
+      if path == "/api/work-areas":
+        try:
+          result = self.server.runtime.update_work_area(body)
+        except ValueError as exc:
+          # Includes the explicit-confirmation requirement: the dashboard only
+          # sends confirm=true after its dialog, so a missing flag lands here.
+          return self._json({"error": str(exc), "code": "confirmation_required" if "confirm" in str(exc) else "invalid"}, status=400)
+        except RuntimeError as exc:
+          return self._json({"error": str(exc)}, status=503)
+        except Exception:  # noqa: BLE001
+          log.exception("work areas POST failed")
+          return self._json({"error": "work area update failed"}, status=500)
+        self.server.runtime.hub.emit({"type": "state.sync"})
+        return self._json({"ok": True, "work_areas": result})
       if path == "/api/bind":
         try:
           result = self.server.runtime.bind_model(
@@ -434,13 +479,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
     self.end_headers()
 
   # --- helpers ---------------------------------------------------------------
-  def _read_json(self) -> dict[str, Any]:
+  def _read_json(self, *, max_bytes: int = MAX_JSON_BODY_BYTES) -> dict[str, Any]:
     try:
       length = int(self.headers.get("Content-Length", 0))
     except ValueError as exc:
       raise ValueError("invalid Content-Length") from exc
-    if length < 0 or length > MAX_JSON_BODY_BYTES:
-      raise ValueError("JSON body exceeds the 64 KiB limit")
+    if length < 0 or length > max_bytes:
+      raise ValueError(f"JSON body exceeds the {max_bytes // 1024} KiB limit")
     raw = self.rfile.read(length) if length else b"{}"
     data = json.loads(raw.decode("utf-8"))
     if not isinstance(data, dict):
@@ -489,7 +534,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
     target = Path(_static_dir()) / "specialists.html"
     if not target.is_file():
       return self._json({"error": "specialist surface not found"}, status=404)
-    body = target.read_bytes()
+    body = target.read_text(encoding="utf-8").replace(
+      "</head>", self.server.runtime.branding_script_tag() + "</head>", 1
+    ).encode("utf-8")
     self.send_response(HTTPStatus.OK)
     self._security_headers()
     self._set_capability_cookie()
@@ -498,6 +545,24 @@ class DashboardHandler(BaseHTTPRequestHandler):
     self.send_header("Cache-Control", "no-cache")
     self.end_headers()
     self.wfile.write(body)
+
+  def _send_attachment(self, filename: str) -> None:
+    """Serve a stored chat image from the Demesne uploads directory."""
+    runtime = self.server.runtime
+    media = attachment_media_type(filename)
+    if media is None:
+      return self._json({"error": "not found"}, status=404)
+    target = runtime.cfg.demesne_root.joinpath(*WEB_UPLOADS_DIR) / filename
+    if not target.is_file():
+      return self._json({"error": "not found"}, status=404)
+    payload = target.read_bytes()
+    self.send_response(HTTPStatus.OK)
+    self._security_headers()
+    self.send_header("Content-Type", media)
+    self.send_header("Content-Length", str(len(payload)))
+    self.send_header("Cache-Control", "no-cache")
+    self.end_headers()
+    self.wfile.write(payload)
 
   def _send_background(self) -> None:
     """Serve the dashboard wallpaper from the project root (CWD) when present,

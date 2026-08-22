@@ -222,6 +222,7 @@ class Executor:
         self._coding_guard = coding_guard
         self._current_mode: str = "policy"
         self._sandbox_overrides: dict[str, Any] = {}
+        self._work_areas: tuple[tuple[Path, str], ...] = ()
         self._enabled_tools: set[str] = normalize_tools(None)
         self._autonomy_policy: dict[str, Any] = {"default": "approval", "tools": {}}
 
@@ -294,6 +295,37 @@ class Executor:
     def apply_sandbox_overrides(self, overrides: dict[str, Any]) -> None:
         self._sandbox_overrides = overrides
         self.sandbox = _build_sandbox(self.workspace, overrides)
+        self.sandbox.set_work_areas(self._work_areas)
+
+    def set_work_areas(self, areas: Any) -> None:
+        """Adopt operator-managed work areas: (path, "ro"|"rw") pairs.
+
+        Registered areas extend sandbox confinement beyond the primary
+        workspace; ``ro`` areas additionally refuse writes.
+        """
+        clean: list[tuple[Path, str]] = []
+        for entry in areas or ():
+            path, mode = entry
+            clean.append((Path(path).resolve(), str(mode)))
+        self._work_areas = tuple(clean)
+        self.sandbox.set_work_areas(self._work_areas)
+
+    def work_areas(self) -> tuple[tuple[Path, str], ...]:
+        return tuple(self._work_areas)
+
+    def area_mode_for(self, target: Path) -> str | None:
+        """The registered area mode governing ``target`` ("ro"/"rw"), if any."""
+        try:
+            resolved = Path(target).resolve()
+        except OSError:
+            return None
+        best: tuple[int, str] | None = None
+        for path, mode in self._work_areas:
+            if resolved == path or resolved.is_relative_to(path):
+                length = len(path.parts)
+                if best is None or length > best[0]:
+                    best = (length, mode)
+        return best[1] if best else None
 
     def risk_of(self, act: Act) -> str:
         risk = RISK_OF_ACT.get(act.type, "HIGH")
@@ -446,7 +478,12 @@ class Executor:
         if not path.is_absolute():
             path = self.workspace / path
         path = path.resolve()
-        if not path.is_relative_to(self.workspace.resolve()) and not self.sandbox.allow_workspace_escape:
+        inside_area = self.area_mode_for(path) is not None
+        if (
+            not path.is_relative_to(self.workspace.resolve())
+            and not inside_area
+            and not self.sandbox.allow_workspace_escape
+        ):
             raise PermissionError("read outside the workspace is denied")
         return {"output": redact(path.read_text(encoding="utf-8"))[:8000]}
 
@@ -454,7 +491,19 @@ class Executor:
         requested = Path(params["path"]).expanduser()
         target = requested.resolve() if requested.is_absolute() else (self.workspace / requested).resolve()
         workspace = self.workspace
-        if self.sandbox.allow_workspace_escape and target.is_absolute():
+        area_mode = self.area_mode_for(target)
+        if area_mode is not None:
+            if area_mode != "rw":
+                raise PermissionError(
+                    f"work area {target} is read-only; the operator has not permitted writes"
+                )
+            # Registered areas confine edits to their own root so audit records
+            # stay with the project they describe.
+            for root, mode in self._work_areas:
+                if mode == "rw" and (target == root or target.is_relative_to(root)):
+                    workspace = root
+                    break
+        elif self.sandbox.allow_workspace_escape and target.is_absolute():
             # Full-control workspace escape remains scoped to the target parent.
             workspace = target.parent
         patch = params.get("patch") or ""

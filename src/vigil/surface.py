@@ -164,6 +164,7 @@ class SurfaceController:
         lines = [
             "SETTINGS / shared Demesne",
             f"permission  {status.get('permission_mode', 'policy')}",
+            f"thinking    {self._cfg.get('core', 'thinking_level', default='medium')}",
             f"metronome   {self._cfg.get('metronome', 'interval_min_seconds', default='-')}s .. "
             f"{self._cfg.get('metronome', 'interval_max_seconds', default='-')}s",
             f"ack timeout {self._cfg.get('gateway', 'ack', 'timeout_seconds', default='-')}s",
@@ -180,7 +181,7 @@ class SurfaceController:
         lines.append(f"  {'granted':<10} {summary}")
         lines.extend(
             [
-                "controls     /models  /provider  /mode  /tools",
+                "controls     /models  /provider  /thinking  /mode  /tools",
                 "dashboard    /web opens the same settings center in localhost",
             ]
         )

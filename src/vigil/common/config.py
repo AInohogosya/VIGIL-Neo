@@ -42,6 +42,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "governance": {"allow_auto_tuning": False},
     "permission_mode": "policy",
+    "branding": {"display_name": "VIGIL"},
     "tools": {"enabled": sorted(ACT_TYPES)},
     "autonomy": {
         "enabled": True,
@@ -151,6 +152,7 @@ def _validate_config_data(data: dict[str, Any]) -> None:
             raise ConfigRefusedError(f"threshold.quiet_hours.{key} must use HH:MM")
     mode = str(data.get("permission_mode", "policy"))
     _validate_permission_mode(mode)
+    _validate_branding(data.get("branding", {}))
     _validate_tools(data.get("tools", {}))
     _validate_autonomy(data.get("autonomy", {}))
     _validate_agency(data.get("agency", {}))
@@ -277,6 +279,25 @@ def _validate_permission_mode(mode: str) -> None:
     """Refuse unknown permission modes at load time."""
     if mode not in PERMITTED_MODES:
         raise ConfigRefusedError(f"permission_mode {mode!r} invalid; choose from {sorted(PERMITTED_MODES)}")
+
+
+DEFAULT_DISPLAY_NAME = "VIGIL"
+MAX_DISPLAY_NAME_CHARS = 40
+
+
+def _validate_branding(branding: Any) -> None:
+    """Validate the localhost display-name override before it is stored."""
+    if branding is None:
+        return
+    if not isinstance(branding, dict):
+        raise ConfigRefusedError("branding must be a mapping")
+    name = str(branding.get("display_name", DEFAULT_DISPLAY_NAME)).strip()
+    if not name:
+        raise ConfigRefusedError("branding.display_name must not be empty")
+    if len(name) > MAX_DISPLAY_NAME_CHARS:
+        raise ConfigRefusedError(
+            f"branding.display_name must be {MAX_DISPLAY_NAME_CHARS} characters or fewer"
+        )
 
 
 @dataclass

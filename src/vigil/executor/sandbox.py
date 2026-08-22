@@ -40,6 +40,41 @@ class Sandbox:
         self.allow_destructive = False
         self.allow_chaining = False
         self.allow_workspace_escape = False
+        # Operator-managed additional work areas: (path, "ro"|"rw") pairs.
+        self._work_areas: tuple[tuple[Path, str], ...] = ()
+
+    def set_work_areas(self, areas: Any) -> None:
+        """Replace the operator-managed work areas used for confinement."""
+        clean: list[tuple[Path, str]] = []
+        for entry in areas or ():
+            path, mode = entry
+            clean.append((Path(path).resolve(), str(mode)))
+        self._work_areas = tuple(clean)
+
+    def area_mode_for(self, target: Path) -> str | None:
+        """The registered work-area mode governing ``target``, if any."""
+        try:
+            resolved = Path(target).resolve()
+        except OSError:  # pragma: no cover - unresolvable paths stay outside
+            return None
+        best: tuple[int, str] | None = None
+        for path, mode in self._work_areas:
+            if resolved == path or resolved.is_relative_to(path):
+                length = len(path.parts)
+                if best is None or length > best[0]:
+                    best = (length, mode)
+        return best[1] if best else None
+
+    def confined(self, target: Path) -> bool:
+        """True when ``target`` is the workspace, inside it, or inside a
+        registered work area."""
+        try:
+            resolved = Path(target).resolve()
+        except OSError:
+            return False
+        if resolved == self.workspace or resolved.is_relative_to(self.workspace):
+            return True
+        return self.area_mode_for(resolved) is not None
 
     def apply_overrides(self, overrides: dict[str, Any]) -> None:
         if "network_deny" in overrides:
@@ -72,7 +107,7 @@ class Sandbox:
             or "<" in command
         ):
             raise SandboxError("command chaining is not allowed in the sandbox")
-        if not self.allow_workspace_escape and not cwd.resolve().is_relative_to(self.workspace):
+        if not self.allow_workspace_escape and not self.confined(cwd):
             raise SandboxError(f"cwd {cwd} is outside the workspace")
 
     def validate(self, command: str, cwd: Path | None = None) -> None:
@@ -105,7 +140,7 @@ class Sandbox:
         if not argv or any(not isinstance(item, str) or not item.strip() for item in argv):
             raise SandboxError("argv must contain non-empty string arguments")
         cwd = (cwd or self.workspace).resolve()
-        if not self.allow_workspace_escape and not cwd.is_relative_to(self.workspace):
+        if not self.allow_workspace_escape and not self.confined(cwd):
             raise SandboxError(f"cwd {cwd} is outside the workspace")
         timeout = timeout or self.timeout
         start = time.monotonic()

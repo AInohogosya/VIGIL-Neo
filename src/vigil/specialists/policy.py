@@ -21,6 +21,7 @@ UNSAFE_HUNT = re.compile(
     r"\b(delete|drop|update|insert|alter|truncate|curl|wget|powershell|bash|sh\s+-c)\b",
     re.IGNORECASE,
 )
+SAFE_HTTP_URL = re.compile(r"^https?://[^\s]+$")
 
 
 class SpecialistPolicyError(ValueError):
@@ -38,6 +39,8 @@ def validate_task(task: SpecialistTask) -> None:
         _validate_medical(task.actor, task.input, task.task_type)
     if task.domain == "cybersecurity" and task.task_type == "threat_hunt":
         _validate_hunt(task.input)
+    if task.domain == "flamingo":
+        _validate_flamingo(task.input, task.task_type)
     descriptor = specialist_descriptor(task.domain)
     if descriptor and task.task_type in descriptor.evidence_required_for and not task.evidence:
         raise SpecialistPolicyError(f"{task.domain} {task.task_type} requires registered evidence")
@@ -68,6 +71,32 @@ def _validate_hunt(payload: dict[str, Any]) -> None:
         raise SpecialistPolicyError("threat hunt max_rows must be 1..500")
     if not all(payload.get(key) for key in ("data_source", "start_at", "end_at")):
         raise SpecialistPolicyError("threat hunt requires data_source, start_at, and end_at")
+
+
+def _validate_flamingo(payload: dict[str, Any], task_type: str) -> None:
+    """Bound browser delegation to http(s) targets and short, explicit instructions."""
+    allow = payload.get("allow_domains", [])
+    if not isinstance(allow, list) or any(
+        not isinstance(domain, str)
+        or not domain.strip()
+        or "/" in domain
+        or len(domain) > 253
+        for domain in allow
+    ):
+        raise SpecialistPolicyError("flamingo allow_domains must be a list of bare hostnames")
+    # Cortex models may send the start URL as "url" or "start_url"; accept both.
+    url = str(payload.get("url", "") or payload.get("start_url", "") or "")
+    if url and (len(url) > 2_000 or not SAFE_HTTP_URL.match(url)):
+        raise SpecialistPolicyError("flamingo url must be an http(s) URL within 2000 characters")
+    if task_type == "observe":
+        if not url:
+            raise SpecialistPolicyError("flamingo observe requires an http(s) url")
+        return
+    task_text = str(payload.get("task", ""))
+    if not task_text.strip() or len(task_text) > 4_000:
+        raise SpecialistPolicyError(
+            "flamingo browser tasks require bounded task text of 1..4000 characters"
+        )
 
 
 def requires_review(domain: Domain, task_type: str) -> bool:

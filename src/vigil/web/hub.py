@@ -146,15 +146,20 @@ class ActivityHub:
         self._sleep_stage = ""
         self.emit({"type": "sleep", "state": "end"})
 
-    def speak(self, *, channel: str, context_key: str, text: str) -> None:
-        self.emit(
-            {
-                "type": "speak",
-                "channel": channel,
-                "context_key": context_key,
-                "text": text,
-            }
-        )
+    def speak(
+        self, *, channel: str, context_key: str, text: str, message_id: str = ""
+    ) -> None:
+        event: dict[str, Any] = {
+            "type": "speak",
+            "channel": channel,
+            "context_key": context_key,
+            "text": text,
+        }
+        # A stable identity lets dashboards match the live stream against the
+        # persisted transcript instead of guessing by text + timestamp.
+        if message_id:
+            event["message_id"] = message_id
+        self.emit(event)
 
     def chat_message(self, message: dict[str, Any]) -> None:
         """Publish a persisted web-chat message to every open dashboard."""

@@ -271,7 +271,7 @@ class TestChatBridge:
 
 
 class TestChatBridgePermissions:
-    def _bridge_with_executor(self):
+    def _bridge_with_executor(self, tmp_path):
         class FakeExecutor:
             def __init__(self) -> None:
                 self.mode = "policy"
@@ -291,16 +291,17 @@ class TestChatBridgePermissions:
         core = SimpleNamespace(executor=executor)
         runtime = SimpleNamespace(core=core)
         cfg = Config()
+        cfg.data["demesne_root"] = str(tmp_path)
         bridge = _ChatBridge(cfg)
         bridge.attach(runtime)
         return bridge, executor, cfg
 
-    def test_permission_mode_defaults_to_config(self):
-        bridge, _, cfg = self._bridge_with_executor()
+    def test_permission_mode_defaults_to_config(self, tmp_path):
+        bridge, _, cfg = self._bridge_with_executor(tmp_path)
         assert bridge.permission_mode() == cfg.permission_mode
 
-    def test_set_permission_mode_updates_executor_and_config(self):
-        bridge, executor, cfg = self._bridge_with_executor()
+    def test_set_permission_mode_updates_executor_and_config(self, tmp_path):
+        bridge, executor, cfg = self._bridge_with_executor(tmp_path)
         mode = bridge.set_permission_mode("auto")
         assert mode == "auto"
         assert executor.mode == "auto"
@@ -308,14 +309,21 @@ class TestChatBridgePermissions:
         messages = bridge.pending_lines()
         assert any("permission mode set to auto" in m["text"] for m in messages)
 
-    def test_set_permission_mode_applies_sandbox_overrides(self):
-        bridge, executor, cfg = self._bridge_with_executor()
+    def test_set_permission_mode_persists_to_config_file(self, tmp_path):
+        """A CUI mode change must survive a restart like any web change."""
+        bridge, _, _ = self._bridge_with_executor(tmp_path)
+        bridge.set_permission_mode("auto")
+        reloaded = Config.load(Path(tmp_path) / "hearth" / "config.yaml")
+        assert reloaded.permission_mode == "auto"
+
+    def test_set_permission_mode_applies_sandbox_overrides(self, tmp_path):
+        bridge, executor, cfg = self._bridge_with_executor(tmp_path)
         cfg.set_sandbox_override("network_deny", False)
         bridge.set_permission_mode("god")
         assert executor.overrides.get("network_deny") is False
 
-    def test_set_permission_mode_invalid_raises(self):
-        bridge, _, _ = self._bridge_with_executor()
+    def test_set_permission_mode_invalid_raises(self, tmp_path):
+        bridge, _, _ = self._bridge_with_executor(tmp_path)
         try:
             bridge.set_permission_mode("nonsense")
         except ValueError:
@@ -326,13 +334,13 @@ class TestChatBridgePermissions:
         bridge = _ChatBridge(Config())
         assert bridge.permission_mode() == "policy"
 
-    def test_status_exposes_permission_mode(self):
-        bridge, _, _ = self._bridge_with_executor()
+    def test_status_exposes_permission_mode(self, tmp_path):
+        bridge, _, _ = self._bridge_with_executor(tmp_path)
         assert bridge.status()["permission_mode"] == "policy"
 
 
 class TestChatBridgeTools:
-    def _bridge_with_executor(self):
+    def _bridge_with_executor(self, tmp_path):
         from vigil.common.schema import ACT_TYPES
 
         class FakeExecutor:
@@ -350,18 +358,19 @@ class TestChatBridgeTools:
         core = SimpleNamespace(executor=executor)
         runtime = SimpleNamespace(core=core)
         cfg = Config()
+        cfg.data["demesne_root"] = str(tmp_path)
         bridge = _ChatBridge(cfg)
         bridge.attach(runtime)
         return bridge, executor, cfg
 
-    def test_tools_enabled_defaults_to_full_config(self):
+    def test_tools_enabled_defaults_to_full_config(self, tmp_path):
         from vigil.common.schema import ACT_TYPES
 
-        bridge, _, _ = self._bridge_with_executor()
+        bridge, _, _ = self._bridge_with_executor(tmp_path)
         assert bridge.tools_enabled() == set(ACT_TYPES)
 
-    def test_set_tools_updates_executor_and_config(self):
-        bridge, executor, cfg = self._bridge_with_executor()
+    def test_set_tools_updates_executor_and_config(self, tmp_path):
+        bridge, executor, cfg = self._bridge_with_executor(tmp_path)
         result = bridge.set_tools(["shell", "edit", "speak"])
         assert result["tools"] == ["edit", "shell", "speak"]
         assert executor.tools == {"shell", "edit", "speak"}
@@ -369,8 +378,15 @@ class TestChatBridgeTools:
         messages = bridge.pending_lines()
         assert any("tools updated" in m["text"] for m in messages)
 
-    def test_tools_report_reflects_selection(self):
-        bridge, _, _ = self._bridge_with_executor()
+    def test_set_tools_persists_to_config_file(self, tmp_path):
+        """A CUI tool grant must survive a restart; it used to be memory-only."""
+        bridge, _, _ = self._bridge_with_executor(tmp_path)
+        bridge.set_tools(["shell", "edit", "speak"])
+        reloaded = Config.load(Path(tmp_path) / "hearth" / "config.yaml")
+        assert reloaded.tools_enabled() == {"shell", "edit", "speak"}
+
+    def test_tools_report_reflects_selection(self, tmp_path):
+        bridge, _, _ = self._bridge_with_executor(tmp_path)
         bridge.set_tools(["shell", "edit", "speak"])
         assert "shell commands" in bridge.tools_report()
 
@@ -379,3 +395,43 @@ class TestChatBridgeTools:
         cfg.set_tools_enabled(["read"])
         bridge = _ChatBridge(cfg)
         assert bridge.tools_enabled() == {"read"}
+
+
+class TestChatBridgeThinking:
+    def _bridge(self, tmp_path):
+        cfg = Config()
+        cfg.data["demesne_root"] = str(tmp_path)
+        return _ChatBridge(cfg), cfg
+
+    def test_thinking_level_defaults_to_medium(self, tmp_path):
+        bridge, _ = self._bridge(tmp_path)
+        assert bridge.thinking_level() == "medium"
+
+    def test_options_mark_current_level(self, tmp_path):
+        bridge, _ = self._bridge(tmp_path)
+        options = dict(bridge.thinking_options())
+        assert set(options) == {"low", "medium", "high"}
+        assert "(current)" in options["medium"]
+        assert "(current)" not in options["low"]
+
+    def test_select_thinking_level_updates_and_persists(self, tmp_path):
+        bridge, cfg = self._bridge(tmp_path)
+        bridge.select_thinking_level("high")
+        assert bridge.thinking_level() == "high"
+        assert cfg.get("core", "thinking_level") == "high"
+        messages = bridge.pending_lines()
+        assert any("thinking level set to high" in m["text"] for m in messages)
+
+    def test_select_thinking_level_survives_restart(self, tmp_path):
+        bridge, _ = self._bridge(tmp_path)
+        bridge.select_thinking_level("low")
+        reloaded = Config.load(Path(tmp_path) / "hearth" / "config.yaml")
+        assert reloaded.get("core", "thinking_level") == "low"
+
+    def test_select_thinking_level_invalid_raises(self, tmp_path):
+        bridge, _ = self._bridge(tmp_path)
+        try:
+            bridge.select_thinking_level("maximum")
+        except ValueError:
+            return
+        raise AssertionError("expected ValueError for an unknown thinking level")

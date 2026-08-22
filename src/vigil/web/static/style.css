@@ -20,15 +20,15 @@ html[data-theme="dark"] {
   --text: #e8ebf3;
   --text-dim: #a7aec2;
   --text-faint: #8b94a8;
-  --accent: #8b96ff;
-  --accent-strong: #6f7bff;
-  --accent-tint: rgba(139, 150, 255, 0.12);
+  --accent: #0f766e;
+  --accent-strong: #0b625d;
+  --accent-tint: rgba(15, 118, 110, 0.11);
   --on-accent: #ffffff;
   --ok: #3ecf8e;
   --warn: #f0b353;
   --danger: #f0716c;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --focus: rgba(139, 150, 255, 0.45);
+  --focus: rgba(15, 118, 110, 0.34);
   --context-surface: rgba(20, 27, 40, 0.88);
   --context-surface-end: rgba(13, 18, 28, 0.90);
   --context-border: rgba(104, 123, 156, 0.38);
@@ -50,15 +50,15 @@ html[data-theme="light"] {
   --text: #1c2230;
   --text-dim: #5b6478;
   --text-faint: #7d869c;
-  --accent: #5b6bf0;
-  --accent-strong: #4a5ae8;
-  --accent-tint: rgba(91, 107, 240, 0.09);
+  --accent: #0f766e;
+  --accent-strong: #0b625d;
+  --accent-tint: rgba(15, 118, 110, 0.11);
   --on-accent: #ffffff;
   --ok: #0f9d6a;
   --warn: #b97a17;
   --danger: #d6453f;
   --shadow: 0 8px 24px rgba(23, 28, 45, 0.08);
-  --focus: rgba(91, 107, 240, 0.35);
+  --focus: rgba(15, 118, 110, 0.34);
   --context-surface: rgba(255, 255, 255, 0.90);
   --context-surface-end: rgba(235, 241, 246, 0.92);
   --context-border: rgba(116, 136, 157, 0.38);
@@ -185,7 +185,7 @@ button {
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow);
 }
-.accent-menu { display: flex; flex-direction: column; gap: 9px; }
+.accent-menu { display: flex; flex-direction: column; gap: 11px; width: 240px; padding: 12px; }
 .accent-menu[hidden], .lang-menu[hidden] { display: none; }
 .accent-menu-head {
   display: flex;
@@ -203,28 +203,31 @@ button {
 .accent-close { width: 22px; height: 22px; font-size: 12px; border-radius: 6px; }
 .accent-presets {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 6px;
+  /* minmax(0, 1fr): keep aspect-ratio swatches from inflating 1fr tracks past the panel. */
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
 }
 .accent-preset {
+  min-width: 0;
   aspect-ratio: 1;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--border-strong);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
   cursor: pointer;
-  transition: all var(--speed) ease;
+  transition: transform var(--speed) ease, border-color var(--speed) ease, box-shadow var(--speed) ease;
 }
-.accent-preset:hover { transform: scale(1.12); border-color: var(--text-dim); }
+.accent-preset:hover { transform: scale(1.08); border-color: var(--text-dim); }
 .accent-preset.active {
-  box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 1.5px var(--accent);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 2px var(--accent);
 }
 .accent-custom {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 5px 8px;
+  padding: 6px 9px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: 9px;
   font-size: 12px;
   color: var(--text-dim);
   cursor: pointer;
@@ -235,18 +238,18 @@ button {
   width: 26px;
   height: 26px;
   flex: none;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: none;
   padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: none;
   cursor: pointer;
 }
 .accent-reset {
   width: 100%;
   font-size: 12px;
-  padding: 6px;
+  padding: 7px;
   border: 1px dashed var(--border);
-  border-radius: 7px;
+  border-radius: 9px;
 }
 .lang-menu {
   width: 150px;
@@ -924,6 +927,55 @@ html[data-theme="dark"] .stage-bg-btn[data-bg="abstract"] .stage-bg-swatch {
 .composer button[type="submit"]:hover { filter: brightness(1.1); }
 .composer-hint { font-size: 11px; color: var(--text-faint); text-align: right; padding: 6px 2px 0; }
 
+/* image attachments */
+.composer-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+.composer-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 2px 0;
+}
+.preview-chip {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  overflow: visible;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+.preview-chip img { width: 100%; height: 100%; object-fit: cover; border-radius: 7px; display: block; }
+.preview-remove {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.preview-remove:hover { color: var(--danger); border-color: var(--danger); }
+.preview-note { font-size: 11px; color: var(--text-faint); }
+.msg-image {
+  display: block;
+  max-width: min(320px, 100%);
+  max-height: 220px;
+  border-radius: 9px;
+  margin-bottom: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  cursor: zoom-in;
+}
+.msg.user .msg-image { margin-left: auto; }
+
 /* session summary panel */
 .quick-panel {
   position: absolute;
@@ -1224,6 +1276,7 @@ body * {
   color: var(--text-faint);
   margin-bottom: 8px;
 }
+.perm-dirty-badge { margin-left: 8px; color: var(--warn); font-size: 10px; }
 .perm-modes { display: flex; gap: 8px; flex-wrap: wrap; }
 .perm-desc { font-size: 12px; color: var(--text-dim); margin: 8px 0 0; min-height: 16px; }
 .perm-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px 16px; width: 100%; }
@@ -1231,6 +1284,15 @@ body * {
 .perm-field label { font-size: 12px; color: var(--text-dim); }
 .perm-field input[type="number"] { width: 120px; }
 .perm-actions { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.perm-dirty-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn, #e0a94e);
+  border: 1px solid var(--warn, #e0a94e);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+.perm-dirty-badge[hidden] { display: none; }
 
 /* ------------------------------------------------------------ sleep mode */
 .sleep-overlay {
@@ -1447,11 +1509,11 @@ html[data-theme="dark"] {
   --text: #f1f5ff;
   --text-dim: #a9b5ca;
   --text-faint: #71809a;
-  --accent: #7cdbca;
-  --accent-strong: #36b8a5;
-  --accent-tint: rgba(124, 219, 202, 0.12);
+  --accent: #0f766e;
+  --accent-strong: #0b625d;
+  --accent-tint: rgba(15, 118, 110, 0.11);
   --shadow: 0 20px 60px rgba(0, 0, 0, 0.32);
-  --focus: rgba(124, 219, 202, 0.42);
+  --focus: rgba(15, 118, 110, 0.34);
 }
 html[data-theme="light"] {
   --bg: #f5f7f8;
@@ -1611,7 +1673,7 @@ main { position: relative; z-index: 1; }
 .chat-head { min-height: 52px; padding: 0 4px 14px; font-weight: 750; letter-spacing: .04em; }
 .chat-scroll { padding: 24px 4px; gap: 14px; }
 .msg { max-width: min(78%, 700px); padding: 13px 16px; border-radius: 15px; box-shadow: 0 8px 22px rgba(0,0,0,.08); }
-.msg.user { background: linear-gradient(135deg, var(--accent-strong), color-mix(in srgb, var(--accent-strong) 72%, #5969df)); }
+.msg.user { background: linear-gradient(135deg, var(--accent-strong), color-mix(in srgb, var(--accent-strong) 72%, black)); }
 .msg.vigil { background: var(--panel); border-color: var(--border); }
 .composer { gap: 10px; padding-top: 14px; }
 .composer textarea { min-height: 48px; padding: 13px 15px; border-radius: 12px; background: var(--panel); border-color: var(--border); }
@@ -1835,6 +1897,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 /* ================================================================ LIGHT MODE REFINEMENT */
 /* Keep configuration work calm and neutral; reserve colour for actions and status. */
+/* Accent vars are intentionally NOT overridden here: html[data-theme="light"] in the
+   OBSIDIAN FIELD block above stays the single source of truth (matches DEFAULT_ACCENT
+   in app.js), so switching themes keeps one coherent accent hue and user picks persist. */
 html[data-theme="light"] {
   --bg: #f8fafc;
   --bg-soft: #f1f5f9;
@@ -1845,15 +1910,11 @@ html[data-theme="light"] {
   --text: #172033;
   --text-dim: #596579;
   --text-faint: #7a8799;
-  --accent: #4f5fd1;
-  --accent-strong: #4352bd;
-  --accent-tint: rgba(79, 95, 209, 0.09);
   --on-accent: #ffffff;
   --ok: #16805f;
   --warn: #a96312;
   --danger: #c5484c;
   --shadow: 0 12px 32px rgba(32, 47, 70, 0.08);
-  --focus: rgba(79, 95, 209, 0.32);
 }
 html[data-theme="light"] body {
   background: linear-gradient(180deg, #fbfcfe 0%, #f7f9fc 42%, var(--bg) 100%);

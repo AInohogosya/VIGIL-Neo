@@ -27,24 +27,64 @@ import json
 import os
 import threading
 from typing import Any
+from uuid import uuid4
 
 import yaml
 
-from vigil.common.config import DEFAULTS, Config, validate_config_data, validate_governance
+from vigil.common.attachments import (
+    IMAGE_EXTENSIONS,
+    MAX_ATTACHMENT_BYTES,
+    MAX_CHAT_ATTACHMENTS,
+    MAX_TOTAL_ATTACHMENT_BYTES,
+    WEB_UPLOADS_DIR,
+    normalize_data_url,
+)
+from vigil.common.config import (
+    DEFAULTS,
+    MAX_DISPLAY_NAME_CHARS,
+    Config,
+    validate_config_data,
+    validate_governance,
+)
 from vigil.common.log import get_logger
-from vigil.providers.registry import supports_completion
+from vigil.providers.registry import supports_completion, supports_vision
 from vigil.web.chat_history import WebChatHistory
 from vigil.web.hub import ActivityHub
 
 log = get_logger("web.runtime")
 
+
+class ConfigStaleError(RuntimeError):
+    """A config save was based on an older revision; applying it would
+    silently revert newer operator decisions, so it is refused (HTTP 409)."""
+
+
 WEB_CONTEXT = "web:local:session_default"
 NON_COMPLETION_MODEL_TOKENS = (
-    "embed", "rerank", "retriever", "reward", "safety", "guard", "detector",
-    "parse", "clip", "vision", "-vl", "video", "speech", "translate", "bge",
+    "embed",
+    "rerank",
+    "retriever",
+    "reward",
+    "safety",
+    "guard",
+    "detector",
+    "parse",
+    "clip",
+    "vision",
+    "-vl",
+    "video",
+    "speech",
+    "translate",
+    "bge",
 )
 MAX_WEB_CHAT_CHARS = 8_000
 MAX_WEB_MESSAGE_ID_CHARS = 128
+
+
+def _mint_vigil_message_id() -> str:
+    """Stable identity for a VIGIL reply so dashboards can deduplicate it."""
+    return f"vigil-{uuid4().hex}"
+
 
 # Gateway for handling inbound webhooks
 _gateway_instance: Any = None
@@ -202,6 +242,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "sum_retries": "{n} retries",
         # composer / yaml
         "composer_hint": "Enter to send · Shift+Enter for a new line",
+        "attach_image": "attach image",
+        "attach_unavailable": "the current model cannot read images",
+        "image_too_large": "choose an image smaller than 5 MB",
+        "too_many_images": "at most 4 images per message",
+        "bad_image_type": "png, jpeg, webp, or gif images only",
         "yaml_warn": "Editing raw YAML overwrites the fields above. Secret values are redacted here — saving will erase them. Use the settings above unless you know exactly what you're doing.",
         "yaml_reload": "discard edits & reload",
         "adv_hint": "raw config — only for settings not covered above",
@@ -359,6 +404,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "advanced_config": "advanced configuration",
         "lock_redacted": "full config.yaml, redacted on read",
         "save_yaml": "save config.yaml",
+        # branding (localhost display name)
+        "nav_branding": "Product name",
+        "nav_branding_hint": "Rename the display",
+        "section_branding": "07 / BRANDING",
+        "branding_title": "Product display name",
+        "branding_subtitle": "Change the product name shown across this dashboard. Applies to the localhost UI only.",
+        "branding_label": "display name",
+        "branding_save": "save name",
+        "branding_reset": "reset to VIGIL",
+        "branding_saved": "display name saved ✓",
+        "branding_failed": "could not save the display name ✗",
+        "branding_note": "Stored in config.yaml under branding.display_name. The CUI and other surfaces keep the built-in name.",
         # status feedback
         "applying": "applying…",
         "saving": "saving…",
@@ -447,6 +504,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "sum_retries": "{n} 次重试",
         # composer / yaml
         "composer_hint": "Enter 发送 · Shift+Enter 换行",
+        "attach_image": "附加图片",
+        "attach_unavailable": "当前模型不支持读取图片",
+        "image_too_large": "请选择小于 5 MB 的图片",
+        "too_many_images": "每条消息最多 4 张图片",
+        "bad_image_type": "仅支持 png、jpeg、webp 或 gif 图片",
         "yaml_warn": "编辑原始 YAML 会覆盖上方字段。密钥在此处已脱敏 — 保存将抹除它们。除非您清楚自己在做什么，请使用上方设置。",
         "yaml_reload": "放弃修改并重新加载",
         "adv_hint": "原始配置 — 仅用于上方未覆盖的设置",
@@ -604,6 +666,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "advanced_config": "高级配置",
         "lock_redacted": "完整 config.yaml，读取时脱敏",
         "save_yaml": "保存 config.yaml",
+        # branding (localhost display name)
+        "nav_branding": "产品名称",
+        "nav_branding_hint": "更改显示名称",
+        "section_branding": "07 / 品牌",
+        "branding_title": "产品显示名称",
+        "branding_subtitle": "更改此控制台中显示的产品名称。仅对本地主机界面生效。",
+        "branding_label": "显示名称",
+        "branding_save": "保存名称",
+        "branding_reset": "重置为 VIGIL",
+        "branding_saved": "显示名称已保存 ✓",
+        "branding_failed": "无法保存显示名称 ✗",
+        "branding_note": "保存在 config.yaml 的 branding.display_name 下。CUI 及其他界面保留内置名称。",
         # status feedback
         "applying": "应用…",
         "saving": "保存中…",
@@ -692,6 +766,11 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "sum_retries": "{n} 回リトライ",
         # composer / yaml
         "composer_hint": "Enter で送信 · Shift+Enter で改行",
+        "attach_image": "画像を添付",
+        "attach_unavailable": "現在のモデルは画像を読み取れません",
+        "image_too_large": "5 MB 未満の画像を選択してください",
+        "too_many_images": "1 件のメッセージに添付できる画像は最大 4 枚です",
+        "bad_image_type": "png・jpeg・webp・gif の画像のみ添付できます",
         "yaml_warn": "生の YAML を編集すると上記のフィールドが上書きされます。シークレットはここでは秘匿化されており — 保存すると消去されます。上記の設定を優先してください。",
         "yaml_reload": "編集を破棄して再読込",
         "adv_hint": "生設定 — 上記でカバーされない項目のみ",
@@ -849,6 +928,18 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "advanced_config": "詳細設定",
         "lock_redacted": "完全な config.yaml（読み出し時に秘匿化）",
         "save_yaml": "config.yaml を保存",
+        # branding (localhost display name)
+        "nav_branding": "製品名",
+        "nav_branding_hint": "表示名を変更",
+        "section_branding": "07 / ブランディング",
+        "branding_title": "製品の表示名",
+        "branding_subtitle": "このダッシュボード全体で表示される製品名を変更します。ローカルホスト画面のみに適用されます。",
+        "branding_label": "表示名",
+        "branding_save": "名前を保存",
+        "branding_reset": "VIGIL に戻す",
+        "branding_saved": "表示名を保存しました ✓",
+        "branding_failed": "表示名を保存できませんでした ✗",
+        "branding_note": "config.yaml の branding.display_name に保存されます。CUI など他の画面では組み込み名が使われます。",
         # status feedback
         "applying": "適用中…",
         "saving": "保存中…",
@@ -910,6 +1001,13 @@ class WebRuntime:
         self._wechat_allowed: Any = None
         self._gateway: Any = None
         self._specialists: Any = None
+        self._workarea_manager: Any = None
+        # Bumped on every persisted config write.  The dashboard sends the
+        # revision it based its edits on; a mismatch means another writer
+        # (another tab, the CUI, a restart) changed settings underneath the
+        # form, and the save is refused instead of silently reverting them.
+        self._config_rev = 0
+        self._config_lock = threading.Lock()
 
     @classmethod
     def from_existing(
@@ -1003,9 +1101,10 @@ class WebRuntime:
             if not text:
                 return "ok"
             if ctx.startswith("web:"):
-                self._chat_history.append(kind="vigil", text=text)
+                message_id = _mint_vigil_message_id()
+                self._chat_history.append(kind="vigil", text=text, message_id=message_id)
                 self._messages = self._chat_history.messages()
-                self._hub.speak(channel="web", context_key=ctx, text=text)
+                self._hub.speak(channel="web", context_key=ctx, text=text, message_id=message_id)
                 self._busy = False
                 return "ok"
             if ctx.startswith("telegram:") and self._telegram_speak_sink is not None:
@@ -1249,13 +1348,15 @@ class WebRuntime:
         # 1. every LLM completion call, anywhere in-process
         orig_complete = registry.complete
 
-        async def observed_complete(purpose: str, prompt: str, max_tokens: int = 4096) -> str:
+        async def observed_complete(
+            purpose: str, prompt: str, max_tokens: int = 4096, **kwargs: Any
+        ) -> str:
             provider, model = registry.purpose_model(purpose)
             call_id = hub.llm_start(
                 purpose=purpose, provider=provider, model=model, prompt=prompt
             )
             try:
-                result = await orig_complete(purpose, prompt, max_tokens)
+                result = await orig_complete(purpose, prompt, max_tokens, **kwargs)
             except Exception as exc:  # noqa: BLE001
                 hub.llm_end(call_id, ok=False, error=f"{type(exc).__name__}: {exc}"[:200])
                 raise
@@ -1406,12 +1507,17 @@ class WebRuntime:
             self._specialists = shared_service
         else:
             # Compatibility path for lightweight tests and legacy injected runtimes.
+            from vigil.specialists.flamingo import default_flamingo_executors
             from vigil.specialists.service import SpecialistService
 
             async def complete(prompt: str, purpose: str) -> str:
                 return await self._runtime.registry.complete(purpose, prompt)
 
-            self._specialists = SpecialistService(memory=self._runtime.memory, complete=complete)
+            self._specialists = SpecialistService(
+                memory=self._runtime.memory,
+                complete=complete,
+                executors=default_flamingo_executors(),
+            )
 
         self._specialists.set_audit_observer(self._publish_specialist_audit)
 
@@ -1481,7 +1587,10 @@ class WebRuntime:
         # and retain the local fallback for lightweight unit-test runtimes.
         loop = self._loop
         if loop is not None and loop.is_running() and not loop.is_closed():
-            result = self._run_on_core_loop(operation, timeout=90.0)
+            # External executors (e.g. the Flamingo browser agent) need a longer
+            # window than provider generation; their own timeout still applies.
+            timeout = 620.0 if domain == "flamingo" else 90.0
+            result = self._run_on_core_loop(operation, timeout=timeout)
         else:
             result = asyncio.run(operation)
         return result.to_dict()
@@ -1536,57 +1645,102 @@ class WebRuntime:
         return decided
 
     # --- chat -----------------------------------------------------------------
+    def _save_attachment(self, item: Any, *, index: int) -> tuple[dict[str, str], int]:
+        """Validate and persist one chat image attachment.
+
+        Returns ``(metadata, byte_size)`` where metadata carries only the
+        attachment identity — never the raw bytes — so payloads stay small.
+        """
+        if not isinstance(item, dict):
+            raise ValueError(f"attachment {index} must be an object with a data_url")
+        name = str(item.get("name") or "").strip()[:128]
+        decoded = normalize_data_url(str(item.get("data_url") or ""))
+        if decoded is None:
+            raise ValueError(
+                f"attachment {index} is not a supported inline image "
+                "(png, jpeg, webp, or gif data URL)"
+            )
+        media_type, blob = decoded
+        if len(blob) > MAX_ATTACHMENT_BYTES:
+            raise ValueError(f"attachment {index} exceeds the 5 MB per-image limit")
+        attachment_id = f"att-{uuid4().hex}"
+        uploads = self._cfg.demesne_root.joinpath(*WEB_UPLOADS_DIR)
+        try:
+            uploads.mkdir(parents=True, exist_ok=True)
+            (uploads / f"{attachment_id}.{IMAGE_EXTENSIONS[media_type]}").write_bytes(blob)
+        except OSError as exc:
+            raise RuntimeError("could not store the uploaded image") from exc
+        meta = {"attachment_id": attachment_id, "media_type": media_type}
+        if name:
+            meta["name"] = name
+        return meta, len(blob)
+
     def chat(
-        self, text: str, *, at: str | None = None, message_id: str | None = None
+        self,
+        text: str,
+        *,
+        at: str | None = None,
+        message_id: str | None = None,
+        attachments: list[Any] | None = None,
     ) -> dict[str, Any]:
         if not isinstance(text, str):
             raise ValueError("message text must be a string")
         text = text.strip()
-        if not text:
-            raise ValueError("empty message")
-        if len(text) > MAX_WEB_CHAT_CHARS:
-            raise ValueError("message exceeds the 8,000-character limit")
         if message_id is not None and not isinstance(message_id, str):
             raise ValueError("message_id must be a string")
         if isinstance(message_id, str) and len(message_id.strip()) > MAX_WEB_MESSAGE_ID_CHARS:
             raise ValueError("message_id exceeds the 128-character limit")
+        raw_attachments = attachments if isinstance(attachments, list) else []
+        if not text and not raw_attachments:
+            raise ValueError("empty message")
+        if len(text) > MAX_WEB_CHAT_CHARS:
+            raise ValueError("message exceeds the 8,000-character limit")
+        if len(raw_attachments) > MAX_CHAT_ATTACHMENTS:
+            raise ValueError(f"a message can carry at most {MAX_CHAT_ATTACHMENTS} images")
+        saved_attachments: list[dict[str, str]] = []
+        total_bytes = 0
+        normalized_message_id = str(message_id or "").strip()
+        # Resolve retries before touching the filesystem so a duplicated
+        # request never stores a second copy of the same images.
+        if normalized_message_id and self._chat_history.has_message(normalized_message_id):
+            return {"ok": True, "duplicate": True}
+        for index, item in enumerate(raw_attachments):
+            meta, size = self._save_attachment(item, index=index)
+            total_bytes += size
+            if total_bytes > MAX_TOTAL_ATTACHMENT_BYTES:
+                raise ValueError("attachments exceed the 12 MB per-message limit")
+            saved_attachments.append(meta)
         core = self._core
         if core is None:
             raise RuntimeError("core not started")
-        normalized_message_id = str(message_id or "").strip()
         if not self._chat_history.append(
-            kind="user", text=text, at=at, message_id=normalized_message_id
+            kind="user",
+            text=text,
+            at=at,
+            message_id=normalized_message_id,
+            attachments=saved_attachments,
         ):
             return {"ok": True, "duplicate": True}
         self._messages = self._chat_history.messages()
         self._hub.chat_message(self._messages[-1])
-        from vigil.specialists.orchestrator import (
-            is_specialist_inventory_followup,
-            is_specialist_inventory_question,
-            specialist_inventory_response,
-        )
-
-        if is_specialist_inventory_question(text) or is_specialist_inventory_followup(text, self._messages):
-            provider_ready = self._specialists.enabled if self._specialists is not None else None
-            response = specialist_inventory_response(
-                text, lang=self._lang, provider_ready=provider_ready
-            )
-            self._chat_history.append(kind="vigil", text=response)
-            self._messages = self._chat_history.messages()
-            self._hub.speak(channel="web", context_key=WEB_CONTEXT, text=response)
-            return {"ok": True, "deterministic": True, "source": "runtime_registry"}
-
+        payload: dict[str, Any] = {"text": text, "message_id": normalized_message_id}
+        if saved_attachments:
+            payload["attachments"] = saved_attachments
         event = core.sensorium.normalize(
             source="web",
             channel="web",
             context_key=WEB_CONTEXT,
             salience=0.95,
-            payload={"text": text, "message_id": normalized_message_id},
+            payload=payload,
             dedup_key=(f"web:message:{normalized_message_id}" if normalized_message_id else ""),
         )
         core.sensorium.emit(event)
         self._busy = True
-        log.info("web event submitted: %s", text[:64])
+        log.info(
+            "web event submitted: %s%s",
+            text[:64],
+            f" (+{len(saved_attachments)} image(s))" if saved_attachments else "",
+        )
         return {"ok": True}
 
     async def deliver_speak(self, params: dict) -> str:
@@ -1594,9 +1748,10 @@ class WebRuntime:
         ctx = str(params.get("context_key", ""))
         text = str(params.get("text", ""))
         if ctx.startswith("web:"):
-            self._chat_history.append(kind="vigil", text=text)
+            message_id = _mint_vigil_message_id()
+            self._chat_history.append(kind="vigil", text=text, message_id=message_id)
             self._messages = self._chat_history.messages()
-            self._hub.speak(channel="web", context_key=ctx, text=text)
+            self._hub.speak(channel="web", context_key=ctx, text=text, message_id=message_id)
         self._busy = False
         return "ok"
 
@@ -1609,6 +1764,8 @@ class WebRuntime:
         # a tab change or reload cannot make an in-flight conversation vanish.
         if self._messages:
             return list(self._messages[-limit:])
+        from vigil.core.core import FALLBACK_REPLY
+
         core = self._core
         if core is None:
             return []
@@ -1622,7 +1779,10 @@ class WebRuntime:
                 lines.append({"kind": "user", "text": content[len("user (web):"):].strip()})
             elif kind == "act" and entry.get("act_type") == "speak" and entry.get("speak_text"):
                 reply = str(entry["speak_text"])
-                if not (reply == ";m here, but I ;t process that fully. Please try again." or (reply.startswith("The focus ") and "has already been handled" in reply)):
+                if not (
+                    reply == FALLBACK_REPLY
+                    or (reply.startswith("The focus ") and "has already been handled" in reply)
+                ):
                     lines.append({"kind": "vigil", "text": reply})
         return lines[-limit:]
 
@@ -1706,12 +1866,18 @@ class WebRuntime:
             ):
                 warnings.append(f"no {provider} API key — use the Settings tab")
         snapshot = self._hub.snapshot()
+        vision = False
+        try:
+            vision = supports_vision(provider, model)
+        except Exception:  # noqa: BLE001 - the status bar must never crash
+            vision = False
         return {
             "phase": snapshot["phase"],
             "busy": bool(snapshot["active_llms"]) or self._busy,
             "paused": bool(getattr(self._core, "is_paused", lambda: False)()),
             "provider": provider,
             "model": model,
+            "vision": vision,
             "vitals": self._vitals_snapshot(),
             "ticks": self._tick_count(),
             "loom": self._loom_count(),
@@ -1750,13 +1916,59 @@ class WebRuntime:
             return 0
 
     # --- configuration --------------------------------------------------------
+    @property
+    def config_rev(self) -> int:
+        """Monotonic revision of the persisted operator configuration."""
+        return self._config_rev
+
+    # --- branding (localhost display name) ------------------------------------
+    @property
+    def display_name(self) -> str:
+        """Product name shown on the localhost dashboard; defaults to VIGIL."""
+        name = str(self._cfg.get("branding", "display_name", default="")).strip()
+        return name or "VIGIL"
+
+    def branding(self) -> dict[str, Any]:
+        return {"display_name": self.display_name}
+
+    def set_display_name(self, name: Any) -> dict[str, Any]:
+        """Persist a localhost-only display-name override via the config channel."""
+        cleaned = str(name or "").strip()
+        if not cleaned:
+            raise ValueError("display_name must be a non-empty string")
+        if len(cleaned) > MAX_DISPLAY_NAME_CHARS:
+            raise ValueError(f"display_name must be {MAX_DISPLAY_NAME_CHARS} characters or fewer")
+        saved = self.save_config(data={"branding": {"display_name": cleaned}})
+        log.info("web: display name set to %r", cleaned)
+        return {"ok": True, "display_name": str(saved["branding"]["display_name"])}
+
+    def branding_script_tag(self) -> str:
+        """Head script exposing the display name to the dashboard bundle."""
+        # Escape <, >, & so a crafted name can never close the script element.
+        payload = (
+            json.dumps(self.display_name, ensure_ascii=False)
+            .replace("<", "\\u003c")
+            .replace(">", "\\u003e")
+            .replace("&", "\\u0026")
+        )
+        return (
+            f'<script>window.__VIGIL_BRAND__ = {payload};</script><script src="/brand.js"></script>'
+        )
+
     def config_safe(self) -> dict[str, Any]:
         return {
             "yaml": self._cfg.as_safe_yaml(),
             "data": _strip_secrets(copy.deepcopy(self._cfg.data)),
+            "rev": self._config_rev,
         }
 
-    def save_config(self, *, yaml_text: str | None = None, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    def save_config(
+        self,
+        *,
+        yaml_text: str | None = None,
+        data: dict[str, Any] | None = None,
+        base_rev: int | None = None,
+    ) -> dict[str, Any]:
         if yaml_text is not None:
             loaded = yaml.safe_load(yaml_text) or {}
             if not isinstance(loaded, dict):
@@ -1767,16 +1979,26 @@ class WebRuntime:
             loaded = data
         else:
             raise ValueError("nothing to save")
-        base = DEFAULTS if yaml_text is not None else self._cfg.data
-        merged = _deep_merge(copy.deepcopy(base), loaded)
-        validate_governance(merged.get("governance", {}))
-        validate_config_data(merged)
-        path = self._cfg.path or (self._cfg.demesne_root / "hearth" / "config.yaml")
-        cfg = Config()
-        cfg.data = merged
-        cfg.path = path
-        cfg.save(path)
-        self._cfg.data = merged
+        with self._config_lock:
+            if base_rev is not None and int(base_rev) != self._config_rev:
+                # The form was written against an older config.  Applying it
+                # would silently revert permissions changed in the meantime,
+                # so the operator must reload and re-apply instead.
+                raise ConfigStaleError(
+                    "settings changed elsewhere since this editor was loaded; "
+                    "reload the settings and apply your edit again"
+                )
+            base = DEFAULTS if yaml_text is not None else self._cfg.data
+            merged = _deep_merge(copy.deepcopy(base), loaded)
+            validate_governance(merged.get("governance", {}))
+            validate_config_data(merged)
+            path = self._cfg.path or (self._cfg.demesne_root / "hearth" / "config.yaml")
+            cfg = Config()
+            cfg.data = merged
+            cfg.path = path
+            cfg.save(path)
+            self._cfg.data = merged
+            self._config_rev += 1
         core = self._core
         metronome = getattr(core, "metronome", None)
         if metronome is not None:
@@ -1908,13 +2130,20 @@ class WebRuntime:
             cfg.set_permission_mode(wanted_mode)
         for key, value in clean_overrides.items():
             cfg.set_sandbox_override(key, value)
-        # Persist before applying so a dashboard restart cannot silently
-        # revert the operator's decision to the strict defaults.
-        self._persist_config()
+        # Apply every validated live capability first, then persist the complete
+        # operator decision once.  Saving mode/overrides and tools in separate
+        # writes made one UI click perform two disk mutations and widened the
+        # interval in which a transient localhost connection could report a
+        # failed save even though the first half had already been applied.
         if clean_overrides and hasattr(executor, "apply_sandbox_overrides"):
             executor.apply_sandbox_overrides(cfg.sandbox_overrides())
         if clean_tools is not None:
-            self.set_tools(sorted(clean_tools))
+            if hasattr(executor, "set_tools"):
+                executor.set_tools(clean_tools)
+            cfg.set_tools_enabled(sorted(clean_tools))
+        self._persist_config()
+        if clean_tools is not None:
+            log.info("web: tools updated to %s (consent: config_edit)", sorted(clean_tools))
         return self.get_permissions()
 
     def _persist_config(self) -> None:
@@ -1922,6 +2151,8 @@ class WebRuntime:
         path = self._cfg.path or (self._cfg.demesne_root / "hearth" / "config.yaml")
         self._cfg.path = path
         self._cfg.save(path)
+        with self._config_lock:
+            self._config_rev += 1
 
     # --- tool capabilities ----------------------------------------------------
     def tool_catalog(self) -> list[dict[str, Any]]:
@@ -1952,6 +2183,58 @@ class WebRuntime:
         self._persist_config()
         log.info("web: tools updated to %s (consent: config_edit)", sorted(tools))
         return {"tools": sorted(tools), "catalog": self.tool_catalog()}
+
+    # --- work areas -------------------------------------------------------------
+    def _work_area_manager(self) -> Any:
+        """The lazily-built registry backing the sandbox work-area settings."""
+        if self._workarea_manager is not None:
+            return self._workarea_manager
+        from vigil.agent.store import GovernanceStore
+        from vigil.executor.workareas import WorkAreaManager
+
+        executor = self._executor()
+        if executor is None:
+            raise RuntimeError("no executor available")
+        memory = getattr(self._runtime, "memory", None) or getattr(self._core, "memory", None)
+        manager = WorkAreaManager(
+            demesne_root=self._cfg.demesne_root,
+            executor=executor,
+            store=GovernanceStore(memory) if memory is not None else None,
+            primary_workspace=getattr(executor, "workspace", None),
+        )
+        manager.ensure_primary()
+        self._workarea_manager = manager
+        return manager
+
+    def get_work_areas(self) -> dict[str, Any]:
+        from vigil.executor.workareas import build_snapshot
+
+        return build_snapshot(self._work_area_manager())
+
+    def update_work_area(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Apply one confirmed operator work-area change and persist it.
+
+        The dashboard only sends ``confirm: true`` after its dialog, and the
+        registry itself refuses every mutation without that flag, so a
+        scripted request can never bypass the operator's explicit consent.
+        """
+        from vigil.executor.workareas import WorkAreaError, build_snapshot
+
+        manager = self._work_area_manager()
+        action = str(payload.get("action", "")).strip().lower()
+        path = payload.get("path")
+        mode = payload.get("mode")
+        confirm = payload.get("confirm") is True
+        if action == "add":
+            manager.add(path, mode or "rw", confirm=confirm)
+        elif action in {"mode", "change", "update"}:
+            manager.set_mode(path, mode, confirm=confirm)
+        elif action == "remove":
+            manager.remove(path, confirm=confirm)
+        else:
+            raise WorkAreaError("action must be one of add, mode, remove")
+        log.info("web: work area %s applied for %s (consent: config_edit)", action, path)
+        return build_snapshot(manager)
 
     def pending_approvals(self) -> list[dict[str, Any]]:
         return self._approvals.pending()
@@ -2018,10 +2301,26 @@ class WebRuntime:
         if not supports_completion(provider):
             raise ValueError(f"provider {provider!r} is not enabled for VIGIL completions")
         legacy = {"openai", "anthropic", "ollama", "nim", "openai_compatible"}
-        if provider not in legacy and any(item.get("id") == provider for item in self.provider_catalog()):
+
+        def _with_capabilities(model: dict[str, Any]) -> dict[str, Any]:
+            model_id = str(model.get("model") or model.get("id") or "")
+            return {
+                **model,
+                "capabilities": {
+                    "vision": supports_vision(provider, model_id),
+                },
+            }
+
+        if provider not in legacy and any(
+            item.get("id") == provider for item in self.provider_catalog()
+        ):
             return [
-                model for model in self.list_kit_models(provider)
-                if not any(token in str(model.get("model", model.get("id", ""))).lower() for token in NON_COMPLETION_MODEL_TOKENS)
+                _with_capabilities(model)
+                for model in self.list_kit_models(provider)
+                if not any(
+                    token in str(model.get("model", model.get("id", ""))).lower()
+                    for token in NON_COMPLETION_MODEL_TOKENS
+                )
             ]
         registry = self._registry()
         models = self._run_on_core_loop(registry.fetch_models(provider))
@@ -2029,10 +2328,10 @@ class WebRuntime:
         # classifiers, vision-only endpoints, and other IDs that cannot serve
         # VIGIL text completions.  Never offer those IDs in the bind picker.
         return [
-            model.to_dict() for model in models
+            _with_capabilities(model.to_dict())
+            for model in models
             if not any(token in model.model_id.lower() for token in NON_COMPLETION_MODEL_TOKENS)
         ]
-
 
     def provider_catalog(self) -> list[dict[str, Any]]:
         """Return all providers that the settings UI can actually bind.
@@ -2117,7 +2416,6 @@ class WebRuntime:
         return self._cfg
 
 
-
     def set_lang(self, lang: str) -> None:
         if lang in TRANSLATIONS:
             self._lang = lang
@@ -2143,7 +2441,8 @@ class WebRuntime:
         raw = raw.replace(
             "</head>",
             f'<script>window.__VIGIL_LANG__ = "{self._lang}"; '
-            f"window.__VIGIL_TRANSLATIONS__ = {json.dumps(TRANSLATIONS, ensure_ascii=False)};</script></head>",
+            f"window.__VIGIL_TRANSLATIONS__ = {json.dumps(TRANSLATIONS, ensure_ascii=False)};</script>"
+            f"{self.branding_script_tag()}</head>",
             1,
         )
         return raw
@@ -2204,6 +2503,7 @@ def _strip_secrets(node: Any) -> Any:
             _strip_secrets(item)
     return node
 
+
 def _supported_langs() -> list[str]:
     return list(TRANSLATIONS.keys())
 
@@ -2253,6 +2553,35 @@ TRANSLATIONS["ja"].update({
 TRANSLATIONS["en"].update({"governance_allow_auto_model_switching": "automatic model switching", "governance_allow_auto_tuning": "automatic tuning"})
 TRANSLATIONS["zh"].update({"governance_allow_auto_model_switching": "\u81ea\u52a8\u5207\u6362\u6a21\u578b", "governance_allow_auto_tuning": "\u81ea\u52a8\u8c03\u4f18"})
 TRANSLATIONS["ja"].update({"governance_allow_auto_model_switching": "\u81ea\u52d5\u30e2\u30c7\u30eb\u5207\u308a\u66ff\u3048", "governance_allow_auto_tuning": "\u81ea\u52d5\u30c1\u30e5\u30fc\u30cb\u30f3\u30b0"})
+
+# Thinking level lives beside provider/model in the Model Center frame.
+TRANSLATIONS["en"].update(
+    {
+        "thinking_level": "LLM thinking level",
+        "thinking_low": "low",
+        "thinking_medium": "medium",
+        "thinking_high": "high",
+        "thinking_level_hint": "Controls reasoning effort for compatible models.",
+    }
+)
+TRANSLATIONS["zh"].update(
+    {
+        "thinking_level": "LLM \u63a8\u7406\u7b49\u7ea7",
+        "thinking_low": "\u4f4e",
+        "thinking_medium": "\u4e2d",
+        "thinking_high": "\u9ad8",
+        "thinking_level_hint": "\u63a7\u5236\u517c\u5bb9\u6a21\u578b\u7684\u63a8\u7406\u5f3a\u5ea6\u3002",
+    }
+)
+TRANSLATIONS["ja"].update(
+    {
+        "thinking_level": "LLM \u63a8\u8ad6\u30ec\u30d9\u30eb",
+        "thinking_low": "\u4f4e",
+        "thinking_medium": "\u4e2d",
+        "thinking_high": "\u9ad8",
+        "thinking_level_hint": "\u5bfe\u5fdc\u30e2\u30c7\u30eb\u306e\u63a8\u8ad6\u306e\u5f37\u3055\u3092\u8abf\u6574\u3057\u307e\u3059\u3002",
+    }
+)
 
 TRANSLATIONS["en"].update({
     "show_more_providers": "Show more providers",
@@ -2330,3 +2659,91 @@ TRANSLATIONS["ja"].update({
     "tools_grant_all": "\u3059\u3079\u3066\u8a31\u53ef",
     "tools_clear_all": "\u3059\u3079\u3066\u89e3\u9664",
 })
+
+# Unsaved-change and stale-config hints (permission & settings screens).
+TRANSLATIONS["en"].update(
+    {
+        "perm_unsaved": "unsaved changes — review and apply",
+        "config_stale_reload": "settings changed elsewhere — reload this page, re-check your edit, then save again",
+    }
+)
+TRANSLATIONS["zh"].update(
+    {
+        "perm_unsaved": "有未保存的更改——请确认后点击应用",
+        "config_stale_reload": "设置已在其他地方更改——请重新加载本页，确认修改后再保存",
+    }
+)
+TRANSLATIONS["ja"].update(
+    {
+        "perm_unsaved": "未保存の変更があります — 確認して「適用」を押してください",
+        "config_stale_reload": "設定が別の場所で変更されました — ページを再読み込みし、編集内容を確認してから保存してください",
+    }
+)
+
+# Sandbox work areas (permission settings screen).
+TRANSLATIONS["en"].update(
+    {
+        "workareas_label": "work areas",
+        "workareas_hint": "Directories the agent may touch. read/write areas allow file creation and edits; read-only areas allow reading only. Changes apply from the next tool run.",
+        "workareas_level": "permission level",
+        "workarea_mode_rw": "read / write",
+        "workarea_mode_ro": "read only",
+        "workarea_add": "add area",
+        "workarea_remove": "remove",
+        "workarea_primary": "primary",
+        "workarea_path_required": "enter an absolute directory path",
+        "workarea_confirm_add_title": "Register this work area?",
+        "workarea_confirm_add_body_rw": "VIGIL's agent will be able to create and modify files in this directory from the next tool run.",
+        "workarea_confirm_add_body_ro": "VIGIL's agent will be able to read this directory, but every write is held.",
+        "workarea_confirm_mode_title": "Change the permission level?",
+        "workarea_confirm_mode_body": "The new level applies from the next tool run. Review the scope before continuing.",
+        "workarea_confirm_remove_title": "Remove this work area?",
+        "workarea_confirm_remove_body": "Writes inside this directory will be held (PolicyHold) from the next tool run. Files on disk are not touched.",
+        "workarea_dialog_cancel": "cancel",
+        "workarea_dialog_confirm": "continue",
+    }
+)
+TRANSLATIONS["zh"].update(
+    {
+        "workareas_label": "工作区",
+        "workareas_hint": "智能体可以访问的目录。读写区允许创建和修改文件；只读区仅允许读取。更改从下一个工具运行开始生效。",
+        "workareas_level": "权限级别",
+        "workarea_mode_rw": "读 / 写",
+        "workarea_mode_ro": "只读",
+        "workarea_add": "添加区域",
+        "workarea_remove": "移除",
+        "workarea_primary": "主工作区",
+        "workarea_path_required": "请输入绝对目录路径",
+        "workarea_confirm_add_title": "注册此工作区？",
+        "workarea_confirm_add_body_rw": "从下一个工具运行开始，VIGIL 智能体将能够在此目录中创建和修改文件。",
+        "workarea_confirm_add_body_ro": "VIGIL 智能体将能够读取此目录，但所有写入都会被挂起。",
+        "workarea_confirm_mode_title": "更改权限级别？",
+        "workarea_confirm_mode_body": "新级别从下一个工具运行开始生效。请先确认影响范围。",
+        "workarea_confirm_remove_title": "移除此工作区？",
+        "workarea_confirm_remove_body": "从下一个工具运行开始，此目录内的写入将被挂起（PolicyHold）。磁盘上的文件不会被改动。",
+        "workarea_dialog_cancel": "取消",
+        "workarea_dialog_confirm": "继续",
+    }
+)
+TRANSLATIONS["ja"].update(
+    {
+        "workareas_label": "作業領域",
+        "workareas_hint": "エージェントがアクセスできるディレクトリです。読み書き可能な領域ではファイルの作成・変更ができ、読み取り専用の領域では読み込みのみ行えます。変更は次のツール実行から反映されます。",
+        "workareas_level": "権限レベル",
+        "workarea_mode_rw": "読み書き可能",
+        "workarea_mode_ro": "読み取り専用",
+        "workarea_add": "領域を追加",
+        "workarea_remove": "削除",
+        "workarea_primary": "プライマリ",
+        "workarea_path_required": "絶対パスのディレクトリを入力してください",
+        "workarea_confirm_add_title": "この作業領域を登録しますか？",
+        "workarea_confirm_add_body_rw": "次のツール実行から、VIGIL のエージェントがこのディレクトリ内にファイルを作成・変更できるようになります。",
+        "workarea_confirm_add_body_ro": "VIGIL のエージェントはこのディレクトリを読み取れますが、書き込みはすべて保留されます。",
+        "workarea_confirm_mode_title": "権限レベルを変更しますか？",
+        "workarea_confirm_mode_body": "新しいレベルは次のツール実行から反映されます。影響範囲を確認してください。",
+        "workarea_confirm_remove_title": "この作業領域を削除しますか？",
+        "workarea_confirm_remove_body": "次のツール実行から、このディレクトリ内への書き込みは保留（PolicyHold）されます。ディスク上のファイルは変更されません。",
+        "workarea_dialog_cancel": "キャンセル",
+        "workarea_dialog_confirm": "続行",
+    }
+)

@@ -62,8 +62,9 @@ class PromptInput(Input):
 PALETTE_COMMANDS: list[tuple[str, str]] = [
  ("help", "show keybindings and slash commands"),
  ("status", "show vitals and bindings"),
- ("models", "model picker"),
- ("provider", "provider picker"),
+  ("models", "model picker"),
+  ("provider", "provider picker"),
+  ("thinking", "set LLM thinking level"),
  ("approvals", "show pending approvals"),
  ("engagements", "show durable engagement state"),
  ("autonomy", "show autonomous engagement activation state"),
@@ -149,7 +150,7 @@ class HelpModal(ModalScreen):
             yield Static("escape  close / interrupt")
             yield Static("")
             yield Static("[b]slash commands[/b]")
-            yield Static("/help /status /models /provider /approvals /engagements")
+            yield Static("/help /status /models /provider /thinking /approvals /engagements")
             yield Static("/engagement <pause|resume|cancel> <id> · /autonomy <status|pause|resume>")
             yield Static("/mode /tools /sidebar /clear /quit")
             yield Static("/web /theater /activity /settings")
@@ -577,6 +578,8 @@ class CuiApp(App):
             self.action_model_picker()
         elif cmd == "/provider":
             self.action_provider_picker()
+        elif cmd == "/thinking":
+            self.action_thinking()
         elif cmd == "/approvals":
             self.action_approvals()
         elif cmd == "/engagements":
@@ -820,6 +823,29 @@ class CuiApp(App):
         self.run_worker(
             self._fetch_and_pick(options, pick), group="picker", exclusive=True
         )
+
+    def action_thinking(self) -> None:
+        runtime = self.runtime
+        if runtime is None:
+            return
+        options = getattr(runtime, "thinking_options", None)
+        pick = getattr(runtime, "select_thinking_level", None)
+        current_reader = getattr(runtime, "thinking_level", None)
+        if not callable(options) or not callable(pick):
+            self._append_to_chat({"kind": "system", "text": "thinking level control is unavailable"})
+            return
+        try:
+            current = str(current_reader()) if callable(current_reader) else "?"
+        except Exception:  # noqa: BLE001 - a broken reader must not block the picker
+            current = "?"
+
+        def apply(level: str) -> None:
+            try:
+                pick(level)
+            except Exception as exc:  # noqa: BLE001 - report refusal in the chat
+                self._append_to_chat({"kind": "system", "text": f"thinking level change failed: {exc}"})
+
+        self.push_screen(PickerModal(f"LLM thinking level (current={current})", list(options()), apply))
 
     async def _fetch_and_pick(
         self, options: Callable[[], list[Any]], pick: Callable[[str], None]

@@ -17,6 +17,7 @@ from typing import Any, TypeVar
 
 import httpx
 
+from vigil.common.attachments import IMAGE_MEDIA_TYPES
 from vigil.common.errors import GovernanceViolationError, ProviderError
 from vigil.common.log import get_logger
 from vigil.common.metrics import provider_model_fetch_total, provider_proposal_total
@@ -67,6 +68,53 @@ def normalize_provider(provider: str) -> str:
 def supports_completion(provider: str) -> bool:
     """Whether VIGIL has a complete request contract for provider."""
     return normalize_provider(provider) in EXECUTION_PROVIDERS
+
+
+# --- vision (image input) capability -----------------------------------------
+# Models matching these patterns accept image parts in chat requests. The
+# lists are read-only static knowledge; unknown models are treated as
+# text-only so images are never silently dropped by a provider 400.
+VISION_MODEL_PATTERNS: tuple[str, ...] = (
+    "gpt-4o", "gpt-4.1", "gpt-4-turbo", "gpt-4-vision",
+    "o1", "o3", "o4-mini", "chatgpt-4o",
+    "pixtral",
+    "llava", "llama3.2-vision", "llama4", "minicpm-v", "moondream",
+    "bakllava", "qwen2-vl", "qwen2.5-vl", "qwen3-vl", "gemma3",
+    "vision", "-vl", "vl-", "multimodal",
+)
+# Tokens that mark models that can never answer with images even when a
+# pattern above accidentally matches (e.g. "clip-vision embeddings").
+NON_VISION_MODEL_TOKENS: tuple[str, ...] = (
+    "embed", "embedding", "rerank", "whisper", "tts", "audio", "speech",
+    "transcribe", "moderation", "dall-e", "dalle", "image-gen", "sora",
+    "search", "guard", "detector", "reward", "video",
+)
+
+
+def supports_vision(provider: str, model_id: str) -> bool:
+    """Whether the bound model accepts image inputs on this provider.
+
+    Unknown model ids are conservative: they are reported as text-only so
+    the surfaces disable image upload instead of sending bodies a provider
+    would refuse.
+    """
+    if not supports_completion(provider):
+        return False
+    provider = normalize_provider(provider)
+    lowered = (model_id or "").lower()
+    if not lowered:
+        return False
+    if any(token in lowered for token in NON_VISION_MODEL_TOKENS):
+        return False
+    if provider == "anthropic":
+        # Every Claude 3+ conversation model is multimodal; classic
+        # "claude-2"/"claude-instant" ids predate image support.
+        return lowered.startswith("claude-") and not (
+            lowered.startswith("claude-2") or "instant" in lowered
+        )
+    if provider == "mistral":
+        return "pixtral" in lowered
+    return any(pattern in lowered for pattern in VISION_MODEL_PATTERNS)
 
 
 def _transient_failure(exc: Exception) -> bool:
@@ -136,6 +184,42 @@ def _delay_from_retry_after(exc: httpx.HTTPStatusError) -> float | None:
     if raw.isdigit():
         return float(raw)
     return None
+
+
+_DATA_URL_PREFIX = "data:"
+
+
+def _normalize_images(images: list[dict[str, str]] | list[str] | None) -> list[dict[str, str]]:
+    """Normalize attachment inputs into ``{"media_type", "data"}`` dicts.
+
+    Accepts either ready-made dicts or strings holding either a full
+    ``data:image/png;base64,...`` URL or bare base64 (assumed PNG). Invalid
+    entries are dropped rather than corrupting the whole request.
+    """
+    if not images:
+        return []
+    normalized: list[dict[str, str]] = []
+    for item in images:
+        if isinstance(item, dict):
+            media_type = str(item.get("media_type") or "image/png").lower()
+            data = str(item.get("data") or "")
+        elif isinstance(item, str):
+            raw = item.strip()
+            if raw.startswith(_DATA_URL_PREFIX):
+                header, _, payload = raw.partition(",")
+                media_type = header[len(_DATA_URL_PREFIX):].split(";", 1)[0].lower()
+                data = payload.strip()
+            else:
+                media_type = "image/png"
+                data = raw
+        else:
+            continue
+        if not data:
+            continue
+        if media_type not in IMAGE_MEDIA_TYPES:
+            continue
+        normalized.append({"media_type": media_type, "data": data})
+    return normalized
 
 
 # Static context-window knowledge for common models (read-only metadata).
@@ -367,8 +451,19 @@ class ProviderRegistry:
         return {}
 
     # --- completion (cortex uses this; read-only identity, no tuning) -----------
-    async def complete(self, purpose: str, prompt: str, max_tokens: int = 4096) -> str:
+    async def complete(
+        self,
+        purpose: str,
+        prompt: str,
+        max_tokens: int = 4096,
+        images: list[dict[str, str]] | None = None,
+    ) -> str:
         """Call the bound model for a purpose. Never changes bindings.
+
+        ``images`` optionally carries image attachments as
+        ``{"media_type": "image/png", "data": "<base64>"}`` dicts. They are
+        only sent when the bound model supports image inputs; otherwise a
+        ProviderError is raised so callers never lose an attachment silently.
 
         Transient failures (timeouts, 429, 5xx) are retried with backoff before
         the failure reaches the cortex — the session keeps going instead of
@@ -376,10 +471,28 @@ class ProviderRegistry:
         """
         provider, model = self.purpose_model(purpose)
         client, base = self.resolve(purpose)
+        image_parts = _normalize_images(images)
+        if image_parts and not supports_vision(provider, model):
+            raise ProviderError(
+                f"model {provider}:{model} does not support image input; "
+                "attach images from a vision-capable model binding"
+            )
         if provider in ("openai", "mistral", "nim", "openrouter"):
             headers = self._bearer_header(provider)
 
             token_field = "max_completion_tokens" if provider == "openai" else "max_tokens"
+            user_content: str | list[dict[str, Any]] = prompt
+            if image_parts:
+                user_content = [
+                    {"type": "text", "text": prompt},
+                    *[
+                        {
+                            "type": "image_url",
+                            "image_url": {"url": f"data:{part['media_type']};base64,{part['data']}"},
+                        }
+                        for part in image_parts
+                    ],
+                ]
 
             async def _chat() -> httpx.Response:
                 resp = await client.post(
@@ -389,7 +502,7 @@ class ProviderRegistry:
                         "model": model,
                         "messages": [
                             {"role": "system", "content": VIGIL_SYSTEM_PROMPT},
-                            {"role": "user", "content": prompt},
+                            {"role": "user", "content": user_content},
                         ],
                         token_field: max_tokens,
                         **({"response_format": {"type": "json_object"}} if provider == "nim" else {}),
@@ -419,6 +532,22 @@ class ProviderRegistry:
                 "x-api-key": self.secrets.get("anthropic:api_key") or "",
                 "anthropic-version": "2023-06-01",
             }
+            anthropic_content: str | list[dict[str, Any]] = prompt
+            if image_parts:
+                anthropic_content = [
+                    *[
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": part["media_type"],
+                                "data": part["data"],
+                            },
+                        }
+                        for part in image_parts
+                    ],
+                    {"type": "text", "text": prompt},
+                ]
 
             async def _messages() -> httpx.Response:
                 resp = await client.post(
@@ -429,7 +558,7 @@ class ProviderRegistry:
                         "max_tokens": max_tokens,
                         "system": VIGIL_SYSTEM_PROMPT,
                         **({"response_format": {"type": "json_object"}} if provider == "nim" else {}),
-                        "messages": [{"role": "user", "content": prompt}],
+                        "messages": [{"role": "user", "content": anthropic_content}],
                     },
                     timeout=COMPLETION_TIMEOUT_SECONDS,
                 )
@@ -442,15 +571,21 @@ class ProviderRegistry:
             )
             return "".join(b.get("text", "") for b in resp.json()["content"])
         if provider == "ollama":
+            ollama_messages: list[dict[str, Any]] = [
+                {"role": "system", "content": VIGIL_SYSTEM_PROMPT},
+                {
+                    "role": "user",
+                    "content": prompt,
+                    **({"images": [part["data"] for part in image_parts]} if image_parts else {}),
+                },
+            ]
+
             async def _ollama_chat() -> httpx.Response:
                 resp = await client.post(
                     f"{base}/api/chat",
                     json={
                         "model": model,
-                        "messages": [
-                            {"role": "system", "content": VIGIL_SYSTEM_PROMPT},
-                            {"role": "user", "content": prompt},
-                        ],
+                        "messages": ollama_messages,
                         "stream": False,
                     },
                     timeout=COMPLETION_TIMEOUT_SECONDS,

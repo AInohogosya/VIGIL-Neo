@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from vigil.common.naming import new_id
@@ -19,9 +19,13 @@ from vigil.specialists.store import SpecialistStore
 
 # Two provider request windows plus retry backoff, while remaining below the dashboard's 90s wait.
 SPECIALIST_GENERATION_TIMEOUT_SECONDS = 75.0
+# External executors (e.g. the Flamingo browser agent) manage their own internal
+# budget; this ceiling only bounds a wedged subprocess.
+SPECIALIST_EXECUTION_TIMEOUT_SECONDS = 620.0
 
 Completion = Callable[[str, str], Awaitable[str]]
 AuditObserver = Callable[[dict[str, Any]], None]
+DomainExecutor = Callable[[SpecialistTask], Awaitable[dict[str, Any]]]
 
 
 class SpecialistService:
@@ -37,10 +41,12 @@ class SpecialistService:
         memory: Any,
         complete: Completion | None = None,
         audit_observer: AuditObserver | None = None,
+        executors: Mapping[str, DomainExecutor] | None = None,
     ) -> None:
         self.store = SpecialistStore(memory.db)
         self._complete = complete
         self._audit_observer = audit_observer
+        self._executors: dict[str, DomainExecutor] = dict(executors or {})
 
     @property
     def enabled(self) -> bool:
@@ -107,7 +113,11 @@ class SpecialistService:
             detail={"task_type": task_type, "prompt_version": PROMPT_VERSION},
         )
         try:
-            output = await self._generate(task)
+            executor = self._executors.get(task.domain)
+            if executor is not None:
+                output = await asyncio.wait_for(executor(task), SPECIALIST_EXECUTION_TIMEOUT_SECONDS)
+            else:
+                output = await self._generate(task)
             output = self._enforce_invariants(task, output)
             review_required = requires_review(task.domain, task.task_type)
             result = SpecialistResult(
@@ -214,6 +224,9 @@ class SpecialistService:
             )
         if task.domain == "coding":
             output["apply_status"] = "draft_only"
+        if task.domain == "flamingo":
+            output.setdefault("agent", "flamingo")
+            output.setdefault("unknowns", [])
         if task.domain == "research":
             self._validate_research_citations(task, output)
         return output
@@ -247,6 +260,7 @@ class SpecialistService:
             "cybersecurity": "隔離・停止・遮断は提案のみで、本機能から実行されません。",
             "medical": "医療者が原記録・根拠・不確実性を確認し、最終判断してください。",
             "coding": "パッチは下書きです。ファイル変更、コマンド実行、デプロイは実行されません。",
+            "flamingo": "ブラウザ操作はローカルのFlamingoエージェントが実行します。ブラウザウィンドウが表示されます（VIGIL_FLAMINGO_HEADLESS=1で非表示）。任意のサイトを開けますが、CAPTCHA回避や認証情報入力は行いません。結果は実行レシートの通りです。",
         }
         if task.domain in by_domain:
             warnings.append(by_domain[task.domain])

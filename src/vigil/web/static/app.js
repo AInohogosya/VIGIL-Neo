@@ -68,15 +68,26 @@ const UI_COPY = {
   provider_access_title: "Connect your providers", provider_access_subtitle: "Keys are stored securely and never written into config.yaml.", secure_storage: "secure storage", optional_label: "optional",
   section_03: "03 / BEHAVIOR", behavior_title: "Make VIGIL feel right", behavior_subtitle: "Defaults are a good starting point. Change these only when you know why.", thinking_level: "LLM thinking level", thinking_low: "low", thinking_medium: "medium", thinking_high: "high", thinking_level_hint: "Controls reasoning effort for compatible models.",
   section_04: "04 / SAFETY", permissions_subtitle: "Policy mode is recommended for new users. You can always review actions before they run.", section_05: "05 / ADVANCED",
+  nav_branding: "Product name", nav_branding_hint: "Rename the display",
+  section_branding: "07 / BRANDING", branding_title: "Product display name",
+  branding_subtitle: "Change the product name shown across this dashboard. Applies to the localhost UI only.",
+  branding_label: "display name", branding_save: "save name", branding_reset: "reset to VIGIL",
+  branding_saved: "display name saved ✓", branding_failed: "could not save the display name ✗",
+  branding_note: "Stored in config.yaml under branding.display_name. The CUI and other surfaces keep the built-in name.",
   tools_label: "tool access", tools_hint: "Grant or deny VIGIL access to each tool, per basic function — shell commands, file edits, messaging, and more. Tools without access are refused on every surface.",
   tools_group_system: "system access", tools_group_files: "file work", tools_group_messaging: "messaging", tools_group_memory: "memory", tools_group_cognition: "cognition",
   tools_granted: "access granted", tools_denied: "access denied", tools_grant_all: "grant all", tools_clear_all: "clear all",
+  perm_unsaved: "unsaved changes — review and apply",
+  config_stale_reload: "settings changed elsewhere — reload this page, re-check your edit, then save again",
   role_cortex: "Cortex", role_undercurrent: "Undercurrent", role_savants: "Savants", role_letters: "Letters",
   role_cortex_hint: "Main reasoning and conversation", role_undercurrent_hint: "Background impulses", role_savants_hint: "Specialist thinking", role_letters_hint: "Writing and long-form output",
   provider_loading: "Loading models…", provider_failed: "Could not load models. Check the provider key or connection.", model_selected: "Ready to apply this model.",
   no_models: "No models were returned by this provider.", switching: "Applying model…", switched: "Model applied", switch_failed: "Could not apply model",
   role_active: "active", role_not_configured: "not configured", provider_openai: "OpenAI", provider_anthropic: "Anthropic", provider_ollama: "Ollama (local)", provider_nim: "NVIDIA NIM", provider_openai_compatible: "OpenAI-compatible",
-  model_context: "context", model_tier: "tier", live_check: "live check", edit: "choose"
+  model_context: "context", model_tier: "tier", live_check: "live check", edit: "choose",
+  attach_image: "attach image", attach_unavailable: "the current model cannot read images",
+  image_too_large: "choose an image smaller than 5 MB", too_many_images: "at most 4 images per message",
+  bad_image_type: "png, jpeg, webp, or gif images only"
 };
 
 function t(k) {
@@ -241,7 +252,7 @@ const pct = (v) => `${Math.round((v || 0) * 100)}%`;
 const now = () => new Date().toISOString();
 
 /* ------------------------------------------------------------- theme */
-const DEFAULT_ACCENTS = { dark: "#7cdbca", light: "#0f766e" };
+const DEFAULT_ACCENT = "#0f766e";
 
 function hexToRgb(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -249,7 +260,7 @@ function hexToRgb(hex) {
 }
 
 function applyAccent() {
-  const accent = state.accent || DEFAULT_ACCENTS[state.theme] || "#8b96ff";
+  const accent = state.accent || DEFAULT_ACCENT;
   const root = document.documentElement;
   if (!state.accent) {
     root.style.removeProperty("--accent");
@@ -362,9 +373,9 @@ document.addEventListener("click", (e) => {
 
 /* accent color popover */
 const ACCENT_PRESETS = [
-  "#7cdbca", "#0f766e", "#22d3ee", "#2dd4bf",
-  "#34d399", "#a3e635", "#fbbf24", "#fb923c",
-  "#f87171", "#f472b6", "#c084fc", "#60a5fa",
+  "#0f766e", "#22d3ee", "#2dd4bf", "#34d399",
+  "#a3e635", "#fbbf24", "#fb923c", "#f87171",
+  "#f472b6", "#c084fc", "#60a5fa", "#7cdbca",
 ];
 
 function setAccent(hex) {
@@ -621,7 +632,7 @@ function handleEvent(ev) {
     case "speak": {
       pushActivity("speak", "speak", fmtTpl(t("replied_to"), { channel: ev.channel || "?" }), false, (ev.text || "").slice(0, 120));
       if ((ev.channel || "") === "web" && (ev.context_key || "").startsWith("web:")) {
-        appendChat({ kind: "vigil", text: ev.text, at: ev.at });
+        appendChat({ kind: "vigil", text: ev.text, at: ev.at, message_id: ev.message_id });
       }
       break;
     }
@@ -1201,7 +1212,7 @@ async function copyChatMessageText(text) {
 function appendChat(m) {
   const duplicate = state.chat.some((existing) =>
     (m.message_id && existing.message_id === m.message_id) ||
-    (existing.kind === m.kind && existing.text === m.text && existing.at === m.at)
+    (existing.kind === m.kind && existing.text === m.text && existing.at === m.at && !m.attachments)
   );
   if (duplicate) return;
   state.chat.push(m);
@@ -1210,7 +1221,23 @@ function appendChat(m) {
   const stickBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const div = document.createElement("div");
   div.className = `msg ${m.kind === "user" ? "user" : "vigil"}`;
-  div.innerHTML = `${esc(m.text)}<span class="msg-time">${fmtTime(m.at)}</span>`;
+  (m.attachments || []).forEach((att) => {
+    if (!att || !(att.attachment_id || att.local_url)) return;
+    const img = document.createElement("img");
+    img.className = "msg-image";
+    img.alt = att.name || "attached image";
+    img.loading = "lazy";
+    img.src = att.local_url || attachmentUrl(att);
+    div.appendChild(img);
+  });
+  const textNode = document.createElement("span");
+  textNode.className = "msg-text";
+  textNode.textContent = m.text;
+  div.appendChild(textNode);
+  const time = document.createElement("span");
+  time.className = "msg-time";
+  time.textContent = fmtTime(m.at);
+  div.appendChild(time);
   const copyButton = document.createElement("button");
   copyButton.className = "msg-copy";
   copyButton.type = "button";
@@ -1239,13 +1266,34 @@ function appendChat(m) {
   box.appendChild(div);
   if (stickBottom) box.scrollTop = box.scrollHeight;
 }
+function chatMessageKey(m) {
+  return m.message_id ? `id:${m.message_id}` : `t:${m.kind}:${m.text}:${m.at || ""}`;
+}
+let transcriptLoadSeq = 0;
 async function loadTranscript() {
+  const seq = ++transcriptLoadSeq;
   state.chatLoaded = true;
   try {
     const res = await fetch("/api/transcript");
     const data = await res.json();
-    (data.messages || []).forEach((m) => appendChat(m));
-  } catch { /* server may be starting */ }
+    if (seq !== transcriptLoadSeq) return;
+    // Rebuild from the server's authoritative transcript instead of
+    // appending: returning from another tab (or a state.sync refresh)
+    // must not stack duplicate copies of replies that live SSE events
+    // already added.
+    const incoming = data.messages || [];
+    const known = new Set(incoming.map(chatMessageKey));
+    // A reply may land through the live stream while this fetch was in
+    // flight; keep such brand-new local rows so they never blink away.
+    const freshCutoff = Date.now() - 20000;
+    const inFlight = state.chat.filter(
+      (m) => !known.has(chatMessageKey(m)) && Date.parse(m.at || "") > freshCutoff
+    );
+    state.chat = [];
+    $("chatScroll").textContent = "";
+    incoming.forEach((m) => appendChat(m));
+    inFlight.forEach((m) => appendChat(m));
+  } catch { /* keep the current view when the server is unreachable */ }
 }
 const composerInput = $("composerInput");
 function autosizeComposer() {
@@ -1263,11 +1311,121 @@ composerInput.addEventListener("keydown", (e) => {
     $("composer").requestSubmit();
   }
 });
+
+/* ------------------------------------------------ image attachments */
+const IMAGE_EXT_BY_MEDIA = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENT_FILE_BYTES = 5 * 1024 * 1024;
+let pendingImages = [];
+let visionAvailable = false;
+
+function attachmentUrl(att) {
+  const ext = IMAGE_EXT_BY_MEDIA[att.media_type] || "png";
+  return `/api/attachment/${encodeURIComponent(att.attachment_id)}.${ext}`;
+}
+function currentModelSupportsVision() {
+  return !!(state.status && state.status.vision);
+}
+function renderComposerPreviews(message) {
+  const wrap = $("composerPreviews");
+  if (!wrap) return;
+  wrap.textContent = "";
+  if (message) {
+    const note = document.createElement("span");
+    note.className = "preview-note";
+    note.textContent = message;
+    wrap.appendChild(note);
+  }
+  pendingImages.forEach((item, index) => {
+    const chip = document.createElement("div");
+    chip.className = "preview-chip";
+    const img = document.createElement("img");
+    img.src = item.dataUrl;
+    img.alt = item.name || "attached image";
+    chip.appendChild(img);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "preview-remove";
+    remove.setAttribute("aria-label", "remove image");
+    remove.innerHTML = "&times;";
+    remove.addEventListener("click", () => {
+      pendingImages.splice(index, 1);
+      renderComposerPreviews();
+    });
+    chip.appendChild(remove);
+    wrap.appendChild(chip);
+  });
+  wrap.hidden = !pendingImages.length && !message;
+}
+function addComposerImage(file) {
+  if (!file) return;
+  if (state.status && !currentModelSupportsVision()) {
+    renderComposerPreviews(t("attach_unavailable"));
+    return;
+  }
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) {
+    renderComposerPreviews(t("bad_image_type"));
+    return;
+  }
+  if (file.size > MAX_ATTACHMENT_FILE_BYTES) {
+    renderComposerPreviews(t("image_too_large"));
+    return;
+  }
+  if (pendingImages.length >= MAX_ATTACHMENTS) {
+    renderComposerPreviews(t("too_many_images"));
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    pendingImages.push({ name: file.name || "", dataUrl: String(reader.result || "") });
+    renderComposerPreviews();
+  };
+  reader.readAsDataURL(file);
+}
+$("attachBtn").addEventListener("click", () => {
+  if (!currentModelSupportsVision()) {
+    renderComposerPreviews(t("attach_unavailable"));
+    return;
+  }
+  $("composerFiles").click();
+});
+$("composerFiles").addEventListener("change", (e) => {
+  Array.from(e.target.files || []).forEach(addComposerImage);
+  e.target.value = "";
+});
+composerInput.addEventListener("paste", (e) => {
+  const files = Array.from(((e.clipboardData || {}).files) || []).filter((f) => f.type.startsWith("image/"));
+  if (files.length) {
+    e.preventDefault();
+    files.forEach(addComposerImage);
+  }
+});
+function updateAttachAvailability() {
+  const on = currentModelSupportsVision();
+  if (on !== visionAvailable) {
+    visionAvailable = on;
+    if (!on) {
+      pendingImages = [];
+      renderComposerPreviews();
+    }
+  }
+  const btn = $("attachBtn");
+  if (!btn) return;
+  btn.disabled = !on;
+  btn.title = on ? t("attach_image") : t("attach_unavailable");
+  btn.setAttribute("aria-label", btn.title);
+}
+
 $("composer").addEventListener("submit", async (e) => {
   e.preventDefault();
   if (chatSubmitInFlight) return;
   const text = composerInput.value.trim();
-  if (!text) return;
+  if (!text && !pendingImages.length) return;
   chatSubmitInFlight = true;
   composerInput.value = "";
   autosizeComposer();
@@ -1275,12 +1433,21 @@ $("composer").addEventListener("submit", async (e) => {
   const messageId = typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
     : String(Date.now()) + "-" + Math.random().toString(36).slice(2);
-  appendChat({ kind: "user", text, at, message_id: messageId });
+  const outgoingImages = pendingImages.map((item) => ({ name: item.name, data_url: item.dataUrl }));
+  appendChat({
+    kind: "user",
+    text,
+    at,
+    message_id: messageId,
+    attachments: outgoingImages.map((item) => ({ name: item.name, local_url: item.dataUrl })),
+  });
+  pendingImages = [];
+  renderComposerPreviews();
   try {
     await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, at, message_id: messageId }),
+      body: JSON.stringify({ text, at, message_id: messageId, attachments: outgoingImages }),
     });
   } catch { /* keep UI responsive */ }
   finally { chatSubmitInFlight = false; }
@@ -1641,6 +1808,7 @@ async function loadSettings(force = false) {
   if (cfgData && !force) return;
   cfgData = null;
   permissionsLoaded = false;
+  workAreasLoaded = false;
   try {
     const [cfgRes, secRes] = await Promise.all([
       fetch("/api/config"),
@@ -1650,6 +1818,7 @@ async function loadSettings(force = false) {
     const sec = await secRes.json();
     cfgData = cfg.data || {};
     state.configYaml = cfg.yaml || "";
+    state.configRev = typeof cfg.rev === "number" ? cfg.rev : null;
     state.secrets = sec;
     buildSettings();
   } catch { /* retry on next visit */ }
@@ -1661,7 +1830,60 @@ function buildSettings() {
   renderBehavior();
   renderGovernance();
   loadPermissions();
+  loadWorkAreas();
   $("configYaml").value = (state.configYaml || "");
+  wireBrandingSettings();
+  loadBranding();
+}
+
+let brandingWired = false;
+function wireBrandingSettings() {
+  if (brandingWired) return;
+  const saveBtn = $("saveBrandName");
+  if (!saveBtn) return;
+  brandingWired = true;
+  const status = $("brandSaveStatus");
+  saveBtn.addEventListener("click", () => saveBrandName($("brandNameInput").value));
+  $("resetBrandName").addEventListener("click", () => saveBrandName("VIGIL"));
+  async function saveBrandName(name) {
+    const trimmed = String(name || "").trim();
+    if (!trimmed) {
+      if (status) status.textContent = t("branding_failed");
+      return;
+    }
+    saveBtn.disabled = true;
+    try {
+      const res = await fetch("/api/branding", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ display_name: trimmed }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        $("brandNameInput").value = data.display_name;
+        if (window.VIGILBrand) window.VIGILBrand.apply(data.display_name);
+        if (status) status.textContent = t("branding_saved");
+      } else {
+        if (status) status.textContent = `${t("branding_failed")} ${data.error || ""}`.trim();
+      }
+    } catch {
+      if (status) status.textContent = t("branding_failed");
+    } finally {
+      saveBtn.disabled = false;
+    }
+  }
+}
+
+async function loadBranding() {
+  const input = $("brandNameInput");
+  if (!input) return;
+  try {
+    const res = await fetch("/api/branding");
+    const data = await res.json();
+    input.value = data.display_name || window.VIGILBrand?.name || "VIGIL";
+  } catch {
+    input.value = window.VIGILBrand?.name || "VIGIL";
+  }
 }
 
 let MODEL_PROVIDERS = [];
@@ -1749,6 +1971,31 @@ function renderModelOptions(query = "", preferred = "") {
 function roleLabel(role) { const item = MODEL_ROLES.find(([id]) => id === role); return item ? t(item[1]) : role; }
 function roleHint(role) { const item = MODEL_ROLES.find(([id]) => id === role); return item ? t(item[2]) : ""; }
 
+// The thinking level sits in the same frame as provider/model so the whole
+// reasoning setup is configured in one place.  It mirrors core.thinking_level
+// and saves immediately; the Behavior section select stays in sync.
+function syncThinkingLevelUI() {
+  const picker = $("modelThinkingLevel");
+  if (!picker) return;
+  picker.value = getPath(cfgData || {}, "core.thinking_level") ?? "medium";
+  const behaviorSelect = $("cfgThinkingLevel");
+  if (behaviorSelect) behaviorSelect.value = picker.value;
+}
+
+async function applyThinkingLevel(level) {
+  const previous = getPath(cfgData || {}, "core.thinking_level") ?? "medium";
+  if (level === previous) return;
+  setStatus($("modelSaveStatus"), t("saving"));
+  const ok = await saveConfig({ data: { core: { thinking_level: level } } }, $("modelSaveStatus"));
+  if (!ok) {
+    syncThinkingLevelUI();
+    return;
+  }
+  setPath(cfgData, "core.thinking_level", level);
+  const behaviorSelect = $("cfgThinkingLevel");
+  if (behaviorSelect) behaviorSelect.value = level;
+}
+
 async function renderModelCenter() {
   const purpose = $("setPurpose");
   const provider = $("setProvider");
@@ -1778,6 +2025,7 @@ async function renderModelCenter() {
   renderPurposeCards();
   renderBindingTable();
   syncModelModeUI();
+  syncThinkingLevelUI();
   syncModelSelection();
   if (!modelCenterWired) wireModelCenter();
 }
@@ -1918,6 +2166,7 @@ function wireModelCenter() {
     loadProviderModels($("setProvider").value);
   });
   $("setModel").addEventListener("change", updateModelPreview);
+  $("modelThinkingLevel").addEventListener("change", (event) => { applyThinkingLevel(event.target.value); });
   $("refreshModelsBtn").addEventListener("click", () => renderModelCenter());
   $("bindModelBtn").addEventListener("click", async () => {
     const button = $("bindModelBtn"); const purpose = $("setPurpose").value; const provider = $("setProvider").value; const model_id = $("setModel").value;
@@ -1942,6 +2191,7 @@ async function loadYaml() {
     const res = await fetch("/api/config");
     const data = await res.json();
     state.configYaml = data.yaml || "";
+    state.configRev = typeof data.rev === "number" ? data.rev : null;
     $("configYaml").value = state.configYaml;
   } catch { /* ignore */ }
 }
@@ -2059,7 +2309,21 @@ function renderSecrets(sec) {
 }
 
 /* behavior form */
+// The settings screens keep local edits until their save button is pressed.
+// A background refresh (state.sync) must never wipe unsaved edits, so each
+// form tracks a dirty flag: while dirty, re-renders are skipped and an
+// "unsaved changes" hint is shown instead of silently reverting controls.
+let behaviorDirty = false;
+
+function setBehaviorDirty() {
+  behaviorDirty = true;
+}
+function setBehaviorClean() {
+  behaviorDirty = false;
+}
+
 function renderBehavior() {
+  if (behaviorDirty) return;
   const d = cfgData || {};
   $("cfgMetronomeMin").value = getPath(d, "metronome.interval_min_seconds") ?? 2.0;
   $("cfgMetronomeMax").value = getPath(d, "metronome.interval_max_seconds") ?? 60.0;
@@ -2083,28 +2347,46 @@ function renderBehavior() {
     toggles.appendChild(label);
   });
 
-  $("saveBehavior").addEventListener("click", async () => {
-    setPath(cfgData, "metronome.interval_min_seconds", num($("cfgMetronomeMin").value, 2.0));
-    setPath(cfgData, "metronome.interval_max_seconds", num($("cfgMetronomeMax").value, 60.0));
-    setPath(cfgData, "gateway.ack.timeout_seconds", num($("cfgAckTimeout").value, 3.5));
-    setPath(cfgData, "core.parse_retries_cortex", Math.max(0, Number.parseInt($("cfgRetries").value, 10) || 0));
-    setPath(cfgData, "core.thinking_level", $("cfgThinkingLevel").value || "medium");
-    setPath(cfgData, "threshold.quiet_hours.start", $("cfgQuietStart").value.trim() || "22:00");
-    setPath(cfgData, "threshold.quiet_hours.end", $("cfgQuietEnd").value.trim() || "08:00");
-    setPath(cfgData, "threshold.max_daily_letters", num($("cfgMaxLetters").value, 6));
-    setPath(cfgData, "threshold.social_debt_limit", num($("cfgSocialDebt").value, 3));
-    setPath(cfgData, "providers.nim.base_url", $("cfgNimUrl").value.trim());
-    const enabledNew = {};
-    document.querySelectorAll("[data-ack]").forEach((cb) => { enabledNew[cb.dataset.ack] = cb.checked; });
-    setPath(cfgData, "gateway.ack.enabled", enabledNew);
-    setPath(cfgData, "telegram.allowed_chats", $("cfgTelegramChats").value.trim());
-    await saveConfig({ data: cfgData }, $("behaviorSaveStatus"));
-  });
+  const behaviorSection = document.getElementById("behavior");
+  if (behaviorSection && !behaviorSection.dataset.dirtyWired) {
+    behaviorSection.dataset.dirtyWired = "1";
+    behaviorSection.addEventListener("input", setBehaviorDirty);
+    behaviorSection.addEventListener("change", setBehaviorDirty);
+  }
 
-  $("saveTelegramChats").addEventListener("click", async () => {
-    setPath(cfgData, "telegram.allowed_chats", $("cfgTelegramChats").value.trim());
-    await saveConfig({ data: cfgData }, $("tgSaveStatus"));
-  });
+  // Wire the save actions once; renderBehavior runs on every background
+  // refresh and duplicate listeners would post the same patch repeatedly.
+  if (!$("saveBehavior").dataset.wired) {
+    $("saveBehavior").dataset.wired = "1";
+    $("saveBehavior").addEventListener("click", async () => {
+      // Send ONLY the fields this form manages.  Posting the whole config
+      // snapshot would silently revert permissions or model changes that
+      // happened elsewhere (CUI, another tab) after this page was loaded.
+      const patch = {};
+      setPath(patch, "metronome.interval_min_seconds", num($("cfgMetronomeMin").value, 2.0));
+      setPath(patch, "metronome.interval_max_seconds", num($("cfgMetronomeMax").value, 60.0));
+      setPath(patch, "gateway.ack.timeout_seconds", num($("cfgAckTimeout").value, 3.5));
+      setPath(patch, "core.parse_retries_cortex", Math.max(0, Number.parseInt($("cfgRetries").value, 10) || 0));
+      setPath(patch, "core.thinking_level", $("cfgThinkingLevel").value || "medium");
+      setPath(patch, "threshold.quiet_hours.start", $("cfgQuietStart").value.trim() || "22:00");
+      setPath(patch, "threshold.quiet_hours.end", $("cfgQuietEnd").value.trim() || "08:00");
+      setPath(patch, "threshold.max_daily_letters", num($("cfgMaxLetters").value, 6));
+      setPath(patch, "threshold.social_debt_limit", num($("cfgSocialDebt").value, 3));
+      setPath(patch, "providers.nim.base_url", $("cfgNimUrl").value.trim());
+      const enabledNew = {};
+      document.querySelectorAll("[data-ack]").forEach((cb) => { enabledNew[cb.dataset.ack] = cb.checked; });
+      setPath(patch, "gateway.ack.enabled", enabledNew);
+      setPath(patch, "telegram.allowed_chats", $("cfgTelegramChats").value.trim());
+      const ok = await saveConfig({ data: patch }, $("behaviorSaveStatus"));
+      if (ok) setBehaviorClean();
+    });
+
+    $("saveTelegramChats").addEventListener("click", async () => {
+      const patch = {};
+      setPath(patch, "telegram.allowed_chats", $("cfgTelegramChats").value.trim());
+      await saveConfig({ data: patch }, $("tgSaveStatus"));
+    });
+  }
 }
 function num(v, fallback) {
   const n = parseFloat(v);
@@ -2143,6 +2425,23 @@ async function loadPermissions() {
 }
 
 let lastPermData = null;
+let permDirty = false;
+
+function setPermDirty() {
+  if (permDirty) return;
+  permDirty = true;
+  updatePermDirtyBadge();
+}
+
+function setPermClean() {
+  permDirty = false;
+  updatePermDirtyBadge();
+}
+
+function updatePermDirtyBadge() {
+  const badge = $("permDirtyBadge");
+  if (badge) badge.hidden = !permDirty;
+}
 
 function selectedPermissionMode() {
   return $("permModes").querySelector(".perm-mode-btn.active")?.dataset.mode
@@ -2159,9 +2458,12 @@ function collectSandboxOverrides() {
   };
 }
 
-function renderPermissions(data) {
+function renderPermissions(data, { force = false } = {}) {
   if (!data) return;
   lastPermData = data;
+  // While the operator has unsaved edits, background refreshes must not
+  // flip toggles back: the visible state stays local until "apply".
+  if (permDirty && !force) return;
   const mode = data.mode || "policy";
   $("permModes").querySelectorAll(".perm-mode-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.mode === mode);
@@ -2178,6 +2480,7 @@ function renderPermissions(data) {
   $("permTimeout").value = sb.timeout_seconds ?? 30;
 
   renderToolToggles((data.tools || {}).catalog || [], (data.tools || {}).enabled || []);
+  setPermClean();
 }
 
 function renderToolToggles(catalog, enabled) {
@@ -2213,13 +2516,13 @@ function renderToolToggles(catalog, enabled) {
     const desc = document.createElement("span");
     desc.className = "perm-tool-desc";
     desc.textContent = ((TOOL_COPY[state.lang] || TOOL_COPY.en)[type] || {}).description || tool.description || "";
-    const state = document.createElement("span");
-    state.className = "perm-tool-state " + (isOn ? "granted" : "denied");
-    state.textContent = isOn ? t("tools_granted") : t("tools_denied");
+    const toolState = document.createElement("span");
+    toolState.className = "perm-tool-state " + (isOn ? "granted" : "denied");
+    toolState.textContent = isOn ? t("tools_granted") : t("tools_denied");
     label.appendChild(input);
     label.appendChild(title);
     label.appendChild(desc);
-    label.appendChild(state);
+    label.appendChild(toolState);
     field.appendChild(label);
     grid.appendChild(field);
   });
@@ -2243,6 +2546,7 @@ function syncToolsToolbar(total, granted) {
 $("permToolsGrid").addEventListener("change", (e) => {
   const input = e.target.closest("input[data-tool]");
   if (input) {
+    setPermDirty();
     const state = input.closest(".perm-tool-field")?.querySelector(".perm-tool-state");
     if (state) {
       state.className = "perm-tool-state " + (input.checked ? "granted" : "denied");
@@ -2253,15 +2557,22 @@ $("permToolsGrid").addEventListener("change", (e) => {
   syncToolsToolbar(total, granted);
 });
 
-$("toolsGrantAll")?.addEventListener("click", () => {
-  document.querySelectorAll("#permToolsGrid input[data-tool]").forEach((el) => { el.checked = true; });
-  $("permToolsGrid").dispatchEvent(new Event("change", { bubbles: true }));
-});
+function setAllToolAccess(granted) {
+  document.querySelectorAll("#permToolsGrid input[data-tool]").forEach((input) => {
+    input.checked = granted;
+    const toolState = input.closest(".perm-tool-field")?.querySelector(".perm-tool-state");
+    if (toolState) {
+      toolState.className = "perm-tool-state " + (granted ? "granted" : "denied");
+      toolState.textContent = granted ? t("tools_granted") : t("tools_denied");
+    }
+  });
+  setPermDirty();
+  const { total, granted: grantedCount } = countGrantedTools();
+  syncToolsToolbar(total, grantedCount);
+}
 
-$("toolsClearAll")?.addEventListener("click", () => {
-  document.querySelectorAll("#permToolsGrid input[data-tool]").forEach((el) => { el.checked = false; });
-  $("permToolsGrid").dispatchEvent(new Event("change", { bubbles: true }));
-});
+$("toolsGrantAll")?.addEventListener("click", () => setAllToolAccess(true));
+$("toolsClearAll")?.addEventListener("click", () => setAllToolAccess(false));
 
 $("savePermissions").addEventListener("click", async () => {
   // An empty grid means the catalog never loaded; sending [] would disable
@@ -2280,28 +2591,77 @@ $("savePermissions").addEventListener("click", async () => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+  const matchesSavedPayload = (current) => {
+    if (!current || current.error || current.mode !== payload.mode) return false;
+    const currentOverrides = current.sandbox_overrides || {};
+    if (!Object.entries(payload.overrides).every(([key, value]) => currentOverrides[key] === value)) return false;
+    if (tools === null) return true;
+    const currentTools = Array.isArray((current.tools || {}).enabled)
+      ? [...current.tools.enabled].sort()
+      : [];
+    return JSON.stringify(currentTools) === JSON.stringify([...tools].sort());
+  };
+  const readBackSavedPermissions = async () => {
+    // A successful server-side update can lose only its HTTP response when a
+    // localhost keep-alive socket is reset.  Read back the authoritative state
+    // before telling the operator that a click failed.
+    try {
+      const res = await fetch("/api/permissions", { cache: "no-store" });
+      if (!res.ok) {
+        if (res.status === 401) markSessionInvalid();
+        return null;
+      }
+      const current = await res.json();
+      return matchesSavedPayload(current) ? current : null;
+    } catch {
+      return null;
+    }
+  };
   $("savePermissions").disabled = true;
   try {
-    let res;
-    try {
-      res = await post();
-    } catch {
-      // A server restart can strand the browser's pooled keep-alive socket;
-      // the request is idempotent, so retry once on a fresh connection.
-      await new Promise((r) => setTimeout(r, 400));
-      res = await post();
-    }
     let data = null;
-    try { data = await res.json(); } catch { /* non-JSON error page */ }
-    if (!res.ok || !data || data.error) {
-      const detail = (data && data.error) || `HTTP ${res.status}`;
+    let failedResponse = null;
+    let uncertainOutcome = false;
+    for (let attempt = 0; attempt < 3 && !data; attempt += 1) {
+      try {
+        const res = await post();
+        let response = null;
+        try { response = await res.json(); } catch { /* non-JSON error page */ }
+        if (res.ok && response && !response.error) {
+          data = response;
+          break;
+        }
+        // A malformed or truncated success response is uncertain; a non-2xx
+        // response is a definitive server-side rejection and must stay visible.
+        if (res.ok) uncertainOutcome = true;
+        else failedResponse = { res, response };
+        break;
+      } catch {
+        // This request is idempotent.  Retry transient socket failures, then
+        // reconcile with the server in case it committed before the response
+        // was interrupted.
+        uncertainOutcome = true;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+      }
+    }
+    if (data) {
+      setStatus($("permSaveStatus"), t("saved_ok"), "ok");
+      renderPermissions(data.permissions || data, { force: true });
+      return;
+    }
+    const recovered = uncertainOutcome ? await readBackSavedPermissions() : null;
+    if (recovered) {
+      setStatus($("permSaveStatus"), t("saved_ok"), "ok");
+      renderPermissions(recovered, { force: true });
+      return;
+    }
+    if (failedResponse) {
+      const { res, response } = failedResponse;
+      const detail = (response && response.error) || `HTTP ${res.status}`;
       setStatus($("permSaveStatus"), `${t("failed")} — ${detail}`, "err");
       if (res.status === 401) markSessionInvalid();
-    } else {
-      setStatus($("permSaveStatus"), t("saved_ok"), "ok");
-      renderPermissions(data.permissions || data);
+      return;
     }
-  } catch {
     setStatus($("permSaveStatus"), `${t("failed")} — ${t("conn_banner")}`, "err");
   } finally {
     $("savePermissions").disabled = false;
@@ -2310,15 +2670,159 @@ $("savePermissions").addEventListener("click", async () => {
 
 $("permModes").addEventListener("click", (e) => {
   const btn = e.target.closest(".perm-mode-btn");
-  if (!btn) return;
+  if (!btn || btn.classList.contains("active")) return;
   $("permModes").querySelectorAll(".perm-mode-btn").forEach((b) => {
     b.classList.remove("active");
     b.setAttribute("aria-pressed", "false");
   });
   btn.classList.add("active");
   btn.setAttribute("aria-pressed", "true");
+  setPermDirty();
   const desc = (lastPermData || {}).description || {};
   $("permModeDesc").textContent = t(`perm_desc_${btn.dataset.mode}`) || desc[btn.dataset.mode] || "";
+});
+
+// Sandbox overrides and the timeout edit locally until "apply" is pressed.
+$("permSandboxGrid").addEventListener("change", (e) => {
+  if (e.target.closest("input, select")) setPermDirty();
+});
+
+// --- Work areas ---------------------------------------------------------------
+// The sandbox work-area screen follows the same rule as the permission center:
+// the server snapshot is the only source of truth. Every mutation (add, mode
+// change, remove) opens a confirmation dialog first and is sent with
+// confirm=true; the server rejects any change that arrives without it.
+
+let workAreasLoaded = false;
+
+function confirmWorkArea(title, body) {
+  return new Promise((resolve) => {
+    let dialog = $("workAreaConfirmDialog");
+    if (!dialog) {
+      dialog = document.createElement("dialog");
+      dialog.id = "workAreaConfirmDialog";
+      dialog.className = "audit-confirm-dialog";
+      dialog.innerHTML = '<form method="dialog"><h2 id="workAreaDialogTitle"></h2><p id="workAreaDialogBody"></p><div class="audit-dialog-actions"><button value="cancel" class="ghost-btn" id="workAreaDialogCancel"></button><button value="confirm" class="danger-btn" id="workAreaDialogConfirm"></button></div></form>';
+      document.body.appendChild(dialog);
+    }
+    $("workAreaDialogTitle").textContent = title;
+    $("workAreaDialogBody").textContent = body;
+    $("workAreaDialogCancel").textContent = t("workarea_dialog_cancel");
+    $("workAreaDialogConfirm").textContent = t("workarea_dialog_confirm");
+    dialog.onclose = () => resolve(dialog.returnValue === "confirm");
+    dialog.showModal();
+  });
+}
+
+async function loadWorkAreas() {
+  if (!cfgData || workAreasLoaded) return;
+  try {
+    const res = await fetch("/api/work-areas");
+    if (!res.ok) { markSessionInvalid(); return; }
+    const data = await res.json();
+    if (!data || data.error || !Array.isArray(data.areas)) return;
+    workAreasLoaded = true;
+    renderWorkAreas(data);
+  } catch { /* server may still be starting; retry on next visit */ }
+}
+
+function renderWorkAreas(data) {
+  const list = $("workAreaList");
+  if (!list) return;
+  list.textContent = "";
+  (data.areas || []).forEach((area) => {
+    const row = document.createElement("div");
+    row.className = "workarea-row";
+    const path = document.createElement("code");
+    path.className = "workarea-path";
+    path.textContent = area.path;
+    path.title = area.path;
+    if (area.primary) {
+      const badge = document.createElement("span");
+      badge.className = "workarea-badge";
+      badge.textContent = t("workarea_primary");
+      path.appendChild(badge);
+    }
+    const select = document.createElement("select");
+    select.className = "workarea-mode";
+    select.setAttribute("aria-label", t("workareas_level"));
+    [["rw", "workarea_mode_rw"], ["ro", "workarea_mode_ro"]].forEach(([value, key]) => {
+      const opt = document.createElement("option");
+      opt.value = value;
+      opt.textContent = t(key);
+      select.appendChild(opt);
+    });
+    select.value = area.mode === "ro" ? "ro" : "rw";
+    select.dataset.path = area.path;
+    const initialMode = select.value;
+    select.addEventListener("change", async () => {
+      if (select.value === initialMode) return;
+      const ok = await confirmWorkArea(
+        t("workarea_confirm_mode_title"),
+        `${select.dataset.path}\n${t("workarea_confirm_mode_body")}`,
+      );
+      if (!ok) { select.value = initialMode; return; }
+      postWorkArea({ action: "mode", path: select.dataset.path, mode: select.value, confirm: true });
+    });
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "ghost-btn workarea-remove";
+    del.textContent = t("workarea_remove");
+    del.dataset.path = area.path;
+    del.addEventListener("click", async () => {
+      const ok = await confirmWorkArea(
+        t("workarea_confirm_remove_title"),
+        `${del.dataset.path}\n${t("workarea_confirm_remove_body")}`,
+      );
+      if (ok) postWorkArea({ action: "remove", path: del.dataset.path, confirm: true });
+    });
+    row.appendChild(path);
+    row.appendChild(select);
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+}
+
+async function postWorkArea(payload) {
+  $("workAreaAdd").disabled = true;
+  try {
+    const res = await fetch("/api/work-areas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && !data.error && data.work_areas) {
+      renderWorkAreas(data.work_areas);
+      setStatus($("workAreaStatus"), t("saved_ok"), "ok");
+      return true;
+    }
+    setStatus($("workAreaStatus"), `${t("failed")} — ${(data && data.error) || `HTTP ${res.status}`}`, "err");
+    if (res.status === 401) markSessionInvalid();
+    return false;
+  } catch (err) {
+    setStatus($("workAreaStatus"), `${t("failed")} — ${err}`, "err");
+    return false;
+  } finally {
+    $("workAreaAdd").disabled = false;
+  }
+}
+
+$("workAreaAdd").addEventListener("click", async () => {
+  const input = $("workAreaPath");
+  const path = input.value.trim();
+  if (!path) {
+    setStatus($("workAreaStatus"), `${t("failed")} — ${t("workarea_path_required")}`, "err");
+    return;
+  }
+  const mode = $("workAreaMode").value;
+  const ok = await confirmWorkArea(
+    t("workarea_confirm_add_title"),
+    `${path}\n${t(mode === "ro" ? "workarea_confirm_add_body_ro" : "workarea_confirm_add_body_rw")}`,
+  );
+  if (!ok) return;
+  const done = await postWorkArea({ action: "add", path, mode, confirm: true });
+  if (done) input.value = "";
 });
 
 function setStatus(el, text, kind) {
@@ -2339,11 +2843,18 @@ async function saveConfig(payload, statusEl) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
-    if (data.error) {
+    const data = await res.json().catch(() => null);
+    if (res.status === 409 && data && data.code === "stale_config") {
+      // Settings changed elsewhere while this editor was open; applying the
+      // stale snapshot would revert those changes, so require a reload.
+      setStatus(statusEl, `${t("failed")} — ${t("config_stale_reload")}`, "err");
+      return false;
+    }
+    if (data && data.error) {
       setStatus(statusEl, `${t("failed")} — ${data.error}`, "err");
       return false;
     }
+    if (typeof (data || {}).rev === "number") state.configRev = data.rev;
     setStatus(statusEl, t("saved_ok"), "ok");
     return true;
   } catch (err) {
@@ -2355,9 +2866,18 @@ async function saveConfig(payload, statusEl) {
 $("saveYaml").addEventListener("click", async () => {
   const btn = $("saveYaml");
   btn.disabled = true;
-  const ok = await saveConfig({ yaml: $("configYaml").value }, $("yamlSaveStatus"));
+  const payload = { yaml: $("configYaml").value };
+  // A full-YAML write replaces every key, so guard it with the revision the
+  // text was loaded at; a mismatch is refused instead of silently reverting
+  // permissions another surface changed in the meantime.
+  if (typeof state.configRev === "number") payload.base_rev = state.configRev;
+  const ok = await saveConfig(payload, $("yamlSaveStatus"));
   btn.disabled = false;
-  if (ok) state.configYaml = $("configYaml").value;
+  if (ok) {
+    state.configYaml = $("configYaml").value;
+    await loadYaml();
+    $("configYaml").value = state.configYaml;
+  }
 });
 $("reloadYaml").addEventListener("click", async () => {
   const ta = $("configYaml");
@@ -2437,6 +2957,7 @@ function renderStatus(st) {
   $("vitalsLoom").textContent = st.loom ?? "–";
   $("vitalsObsession").textContent = st.vitals && st.vitals.obsession_active ? t("obsession_yes") : t("obsession_no");
   if (st.sleeping) setSleep(true, st.sleep_stage);
+  updateAttachAvailability();
   const stageBody = $("stageBody");
   if (stageBody) stageBody.classList.remove("is-loading");
 }

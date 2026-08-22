@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#10131a">
 <title>VIGIL — console</title>
 <link rel="icon" href="/favicon.svg">
-<link rel="stylesheet" href="/style.css?v=topbar-workflow-fit">
+<link rel="stylesheet" href="/style.css?v=accent-menu-polish">
 <link rel="stylesheet" href="/audit-improvements.css?v=design-audit-2">
 <link rel="stylesheet" href="/model-provider-rebuild.css?v=1">
 <style id="pause-control-override">
@@ -122,7 +122,7 @@
         </div>
         <div class="accent-presets" id="accentPresets"></div>
         <label class="accent-custom">
-          <input type="color" id="accentPicker" value="#7cdbca">
+          <input type="color" id="accentPicker" value="#0f766e">
           <span data-i18n="accent_custom">custom…</span>
         </label>
         <button class="ghost-btn accent-reset" id="accentReset" type="button" data-i18n="accent_reset">reset to default</button>
@@ -250,12 +250,15 @@
       <span class="chat-sub" id="chatSub" data-i18n="chat_sub">talk to VIGIL through the dashboard</span>
     </div>
     <div class="chat-scroll" id="chatScroll" aria-live="polite"></div>
+    <div class="composer-previews" id="composerPreviews" hidden></div>
     <form class="composer" id="composer">
       <textarea id="composerInput" rows="1" autocomplete="off" placeholder="talk to VIGIL…" aria-label="talk to VIGIL"></textarea>
+      <input type="file" id="composerFiles" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden>
+      <button type="button" class="composer-btn" id="attachBtn" title="attach image" aria-label="attach image"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
       <button type="button" class="composer-btn" id="quickToggle" data-gloss="g_quick" aria-expanded="false" aria-haspopup="dialog" title="session summary"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <button type="submit" data-i18n="send">send</button>
     </form>
-    <div class="composer-hint" data-i18n="composer_hint">Enter to send · Shift+Enter for a new line</div>
+    <div class="composer-hint" id="composerHint" data-i18n="composer_hint">Enter to send · Shift+Enter for a new line</div>
     <div class="quick-panel" id="quickPanel" role="dialog" tabindex="-1" hidden>
       <div class="qp-head">
         <span class="qp-title" data-i18n="quick_summary">session summary</span>
@@ -400,6 +403,7 @@
         <button class="settings-nav-item" data-settings-jump="behavior"><span class="nav-icon">◌</span><span><b data-i18n="nav_behavior">Behavior</b><small data-i18n="nav_behavior_hint">Timing and replies</small></span></button>
         <button class="settings-nav-item" data-settings-jump="permissions"><span class="nav-icon">◇</span><span><b data-i18n="nav_permissions">Permissions</b><small data-i18n="nav_permissions_hint">Safety boundaries</small></span></button>
         <button class="settings-nav-item" data-settings-jump="notifications"><span class="nav-icon">&#9834;</span><span><b data-i18n="nav_notifications">Sound notifications</b><small data-i18n="nav_notifications_hint">Alerts and volume</small></span></button>
+        <button class="settings-nav-item" data-settings-jump="branding"><span class="nav-icon">◈</span><span><b data-i18n="nav_branding">Product name</b><small data-i18n="nav_branding_hint">Rename the display</small></span></button>
         <button class="settings-nav-item" data-settings-jump="shortcuts"><span class="nav-icon">K</span><span><b data-shortcut-i18n="nav_shortcuts">Keyboard shortcuts</b><small data-shortcut-i18n="nav_shortcuts_hint">Modifier combinations</small></span></button>
         <button class="settings-nav-item" data-settings-jump="advanced"><span class="nav-icon">⋯</span><span><b data-i18n="nav_advanced">Advanced</b><small data-i18n="nav_advanced_hint">Raw config</small></span></button>
         <div class="settings-nav-tip"><b data-i18n="settings_tip_title">New here?</b><span data-i18n="settings_tip_body">Start with Model center. Everything else can stay on its default.</span></div>
@@ -431,6 +435,7 @@
       <div class="model-field-grid">
         <label class="model-control provider-control"><span class="model-control-label" data-i18n="provider">Provider</span><input id="providerSearch" class="picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search providers..." aria-label="Search providers" aria-controls="setProvider"><select id="setProvider" aria-label="provider"></select></label>
         <label class="model-control model-control-model" id="modelPicker"><span class="model-control-label" data-i18n="model">Model</span><input id="modelSearch" class="picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search models..." aria-label="Search models" aria-controls="setModel" disabled><select id="setModel" disabled aria-label="model"><option data-i18n="fetch_models">fetch models...</option></select></label>
+        <label class="model-control thinking-control" id="thinkingPicker"><span class="model-control-label" data-i18n="thinking_level">LLM thinking level</span><select id="modelThinkingLevel" aria-label="LLM thinking level" aria-describedby="thinkingPickerHint"><option value="low" data-i18n="thinking_low">low</option><option value="medium" data-i18n="thinking_medium">medium</option><option value="high" data-i18n="thinking_high">high</option></select><small id="thinkingPickerHint" data-i18n="thinking_level_hint">Controls reasoning effort for compatible models.</small></label>
       </div>
       <div class="model-selection-state" id="modelNote" role="status"><span class="preview-icon" aria-hidden="true">i</span><span data-i18n="model_preview_hint">Select a provider to load its available models.</span></div>
       <div class="model-config-footer"><span class="model-selection-count" id="modelCount" aria-live="polite"></span><div class="switch-actions"><button class="primary-btn" id="bindModelBtn" disabled data-i18n="apply_model">apply model</button><span class="save-status" id="modelSaveStatus" aria-live="polite"></span></div></div>
@@ -458,7 +463,7 @@
           <div class="section-heading"><div><div class="eyebrow" data-i18n="section_04">04 / SAFETY</div><h2 data-i18n="permissions_title">Keep VIGIL safe</h2><p data-i18n="permissions_subtitle">Policy mode is recommended for new users. You can always review actions before they run.</p></div></div>
           <div class="permission-card">
             <div class="perm-section" id="permModeSection">
-              <div class="perm-label" data-i18n="perm_mode_label">permission mode</div>
+              <div class="perm-label"><span data-i18n="perm_mode_label">permission mode</span><span class="perm-dirty-badge" id="permDirtyBadge" hidden title="unsaved changes">●</span></div>
               <div class="perm-modes" id="permModes" role="radiogroup" aria-label="permission mode">
                 <button type="button" class="perm-mode-btn" data-mode="policy" data-i18n="mode_policy" aria-pressed="false">policy</button>
                 <button type="button" class="perm-mode-btn" data-mode="auto" data-i18n="mode_auto" aria-pressed="false">auto</button>
@@ -488,10 +493,35 @@
               </div>
               <div class="perm-grid" id="permToolsGrid"></div>
             </div>
+            <div class="perm-section" id="permWorkAreasSection">
+              <div class="perm-label" data-i18n="workareas_label">work areas</div>
+              <p class="perm-desc" data-i18n="workareas_hint">Directories VIGIL's agent may touch. read-write areas allow file creation and edits; read-only areas allow reading only. Changes apply to the next tool run.</p>
+              <div class="workarea-list" id="workAreaList"></div>
+              <div class="workarea-add">
+                <input id="workAreaPath" placeholder="/absolute/path/to/project" autocomplete="off" spellcheck="false">
+                <select id="workAreaMode" aria-label="permission level">
+                  <option value="rw" data-i18n="workarea_mode_rw">read / write</option>
+                  <option value="ro" data-i18n="workarea_mode_ro">read only</option>
+                </select>
+                <button class="ghost-btn" id="workAreaAdd" data-i18n="workarea_add">add area</button>
+              </div>
+              <span class="save-status" id="workAreaStatus" role="status" aria-live="polite"></span>
+            </div>
             <div class="perm-actions">
+              <span class="perm-dirty-badge" id="permDirtyBadge" hidden data-i18n="perm_unsaved">unsaved changes — review and apply</span>
               <button class="primary-btn" id="savePermissions" data-i18n="apply_permissions">apply permissions</button>
               <span class="save-status" id="permSaveStatus" role="status" aria-live="polite"></span>
             </div>
+            <dialog id="workAreaConfirmDialog" class="audit-confirm-dialog">
+              <form method="dialog">
+                <h2 id="workAreaDialogTitle"></h2>
+                <p id="workAreaDialogBody"></p>
+                <div class="audit-dialog-actions">
+                  <button value="cancel" class="ghost-btn" id="workAreaDialogCancel"></button>
+                  <button value="confirm" class="danger-btn" id="workAreaDialogConfirm"></button>
+                </div>
+              </form>
+            </dialog>
           </div>
         </section>
 
@@ -509,6 +539,21 @@
             </div>
             <div class="notification-actions"><label class="file-picker"><span data-reply-i18n="upload">Upload a custom sound</span><input type="file" id="replySoundFile" accept="audio/*"></label><button class="ghost-btn" id="replySoundTest" type="button" data-reply-i18n="test">Test sound</button><span class="save-status" id="replyNotificationStatus" aria-live="polite"></span></div>
             <p class="notification-note" data-reply-i18n="note">Notification sound 1 is the default. Custom audio stays only in this browser.</p>
+          </div>
+        </section>
+        <section class="settings-section" id="branding">
+          <div class="section-heading"><div><div class="eyebrow" data-i18n="section_branding">07 / BRANDING</div><h2 data-i18n="branding_title">Product display name</h2><p data-i18n="branding_subtitle">Change the product name shown across this dashboard. Applies to the localhost UI only.</p></div></div>
+          <div class="behavior-card">
+            <div class="field">
+              <label for="brandNameInput" data-i18n="branding_label">display name</label>
+              <input id="brandNameInput" maxlength="40" autocomplete="off" spellcheck="false" placeholder="VIGIL">
+            </div>
+            <div class="row">
+              <button class="primary-btn" id="saveBrandName" data-i18n="branding_save">save name</button>
+              <button class="ghost-btn" id="resetBrandName" data-i18n="branding_reset">reset to VIGIL</button>
+              <span class="save-status" id="brandSaveStatus" role="status" aria-live="polite"></span>
+            </div>
+            <p class="perm-desc" data-i18n="branding_note">Stored in config.yaml under branding.display_name. The CUI and other surfaces keep the built-in name.</p>
           </div>
         </section>
         <section class="settings-section" id="shortcuts">
