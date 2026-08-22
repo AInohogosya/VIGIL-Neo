@@ -1764,7 +1764,7 @@ class WebRuntime:
         # a tab change or reload cannot make an in-flight conversation vanish.
         if self._messages:
             return list(self._messages[-limit:])
-        from vigil.core.core import FALLBACK_REPLY
+        from vigil.core.core import LEGACY_FALLBACK_REPLY
 
         core = self._core
         if core is None:
@@ -1780,7 +1780,7 @@ class WebRuntime:
             elif kind == "act" and entry.get("act_type") == "speak" and entry.get("speak_text"):
                 reply = str(entry["speak_text"])
                 if not (
-                    reply == FALLBACK_REPLY
+                    reply == LEGACY_FALLBACK_REPLY
                     or (reply.startswith("The focus ") and "has already been handled" in reply)
                 ):
                     lines.append({"kind": "vigil", "text": reply})

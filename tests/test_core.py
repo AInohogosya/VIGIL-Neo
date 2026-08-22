@@ -360,8 +360,8 @@ def test_multiple_speak_acts_yield_multiple_user_responses(demesne):
     assert received == ["one reply", "one reply"]
 
 
-def test_provider_failure_gets_liveness_reply(demesne):
-    """A provider outage must not make VIGIL silently ignore a user."""
+def test_provider_failure_requeues_user_focus(demesne):
+    """A provider outage must preserve the user focus without synthetic speech."""
     received: list[str] = []
 
     async def speak_sink(params: dict) -> str:
@@ -382,11 +382,13 @@ def test_provider_failure_gets_liveness_reply(demesne):
     )
     core.sensorium.emit(ev)
     asyncio.run(core.run(ticks=1))
-    assert received == ["I’m here, but I couldn’t process that fully. Please try again."]
+    assert received == []
+    assert len(core.bazaar.user_interrupt) == 1
+    assert core.bazaar.user_interrupt[0].focus_id == ev.event_id
 
 
-def test_garbled_output_gets_liveness_reply(demesne):
-    """Malformed model output still produces a user-visible fallback."""
+def test_garbled_output_requeues_user_focus(demesne):
+    """Malformed model output is retained for retry, not answered synthetically."""
     received: list[str] = []
 
     async def speak_sink(params: dict) -> str:
@@ -407,7 +409,8 @@ def test_garbled_output_gets_liveness_reply(demesne):
     )
     core.sensorium.emit(ev)
     asyncio.run(core.run(ticks=1))
-    assert received == ["I’m here, but I couldn’t process that fully. Please try again."]
+    assert received == []
+    assert len(core.bazaar.user_interrupt) == 1
     assert any(e["kind"] == "murmur" for e in core.loom.read_all())
 
 
@@ -905,14 +908,9 @@ def test_receipt_persistence_failure_does_not_duplicate_or_strand_focus(demesne,
     assert core.bazaar.obsession is None
 
 
-def test_fallback_failure_still_releases_obsession(demesne, monkeypatch):
-    """A failed fallback must not cause the same high-salience input to loop."""
+def test_thought_failure_still_releases_obsession(demesne):
     core = _core(demesne, llm_cortex=Cortex(llm=lambda _p, _r: "not JSON"))
 
-    async def fallback_send_fails(_act):
-        raise RuntimeError("channel unavailable")
-
-    monkeypatch.setattr(core.executor, "execute", fallback_send_fails)
     event = core.sensorium.normalize(
         source="cui",
         channel="cui",
@@ -925,6 +923,7 @@ def test_fallback_failure_still_releases_obsession(demesne, monkeypatch):
 
     assert core.state.obsession_focus is None
     assert core.bazaar.obsession is None
+    assert len(core.bazaar.user_interrupt) == 1
 
 
 def test_thought_delivers_every_act_without_message_shaped_cap(demesne):

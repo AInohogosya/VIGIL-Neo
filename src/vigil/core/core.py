@@ -50,7 +50,7 @@ DEFAULT_CONTEXT = "cli:local:session_default"
 # A user-originated event must not disappear merely because the model is
 # unavailable or returned malformed output.  This is intentionally plain and
 # short: it is a liveness signal, not a fabricated answer.
-FALLBACK_REPLY = "I’m here, but I couldn’t process that fully. Please try again."
+LEGACY_FALLBACK_REPLY = "I’m here, but I couldn’t process that fully. Please try again."
 
 
 def explicit_code_savant_act(text: str) -> Act | None:
@@ -797,16 +797,8 @@ class VigilCore:
         if focus.source == "user" and not any(
             act.type in {"speak", "withhold_reply"} for act in acts
         ):
-            # A user task must receive a fallback reply when the model emits
-            # no speak act. Preserve every speak act the model requested so
-            # multi-message responses are delivered separately.
-            acts.append(
-                Act(
-                    type="speak",
-                    reason="reply to the user",
-                    params={"text": FALLBACK_REPLY, "context_key": ctx},
-                )
-            )
+            self._requeue_focus(focus)
+            return
         self.loom.append(
             "thought",
             result.thought,
@@ -1058,36 +1050,7 @@ class VigilCore:
         even when the cortex output was garbled or the thought failed."""
         if focus.source != "user":
             return
-        if not FALLBACK_REPLY:
-            return
-        act = Act(
-            type="speak",
-            reason="reply to the user",
-            params={
-                "text": FALLBACK_REPLY,
-                "context_key": ctx,
-                "reply_to_message_id": str((focus.payload or {}).get("message_id") or "").strip(),
-                "reply_key": str((focus.payload or {}).get("reply_key") or "").strip(),
-            },
-        )
-        try:
-            receipt, _ = await self._execute_focus_act(
-                focus=focus,
-                act=act,
-                autonomous=False,
-                context_key=ctx,
-            )
-        except Exception:  # noqa: BLE001 - fallback must never strand an obsession
-            log.exception("fallback reply failed for focus %s", focus.focus_id)
-            return
-        self.loom.append(
-            "act",
-            f"{act.type} → exit {receipt.exit_code} ({receipt.duration_ms}ms)",
-            context_key=ctx,
-            receipt_id=receipt.receipt_id,
-            act_type=act.type,
-            ok=receipt.ok,
-        )
+        self._requeue_focus(focus)
 
     def _thread_context_key(self, focus: Focus) -> str:
         key = str((focus.payload or {}).get("context_key", ""))
@@ -1111,7 +1074,7 @@ class VigilCore:
             elif kind == "act" and entry.get("act_type") == "speak" and entry.get("speak_text"):
                 reply = str(entry["speak_text"])
                 if not (
-                    reply == FALLBACK_REPLY
+                    reply == LEGACY_FALLBACK_REPLY
                     or (reply.startswith("The focus ") and "has already been handled" in reply)
                 ):
                     turns.append({"role": "assistant", "content": reply})
