@@ -141,13 +141,14 @@ def test_core_runtime_binds_specialist_delegate_router(tmp_path) -> None:
 def test_specialist_inventory_is_derived_from_the_runtime_registry() -> None:
     inventory = specialist_inventory()
 
-    assert inventory["count"] == len(SPECIALIST_DEFINITIONS) == 6
+    assert inventory["count"] == len(SPECIALIST_DEFINITIONS) == 7
     assert [item["id"] for item in inventory["specialists"]] == [
         "sales",
         "cybersecurity",
         "research",
         "medical",
         "coding",
+        "code_tester",
         "flamingo",
     ]
     assert inventory["source"] == "runtime_registry"
@@ -160,7 +161,7 @@ def test_orchestrator_prompt_prohibits_unregistered_specialist_aliases() -> None
     assert "FACTUAL SPECIALIST INVENTORY RULE" in prompt
     assert "runtime-registry facts" in prompt
     assert "SPECIALIST DEFINITIONS below" in prompt
-    assert "sales|cybersecurity|research|medical|coding|flamingo" in prompt
+    assert "sales|cybersecurity|research|medical|coding|code_tester|flamingo" in prompt
     assert "local Flamingo agent sandbox" in prompt
     assert "input.start_url" in prompt
     assert "host routes catalog questions without an LLM" not in prompt

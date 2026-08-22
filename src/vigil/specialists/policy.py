@@ -41,6 +41,8 @@ def validate_task(task: SpecialistTask) -> None:
         _validate_hunt(task.input)
     if task.domain == "flamingo":
         _validate_flamingo(task.input, task.task_type)
+    if task.domain == "code_tester":
+        _validate_code_tester(task)
     descriptor = specialist_descriptor(task.domain)
     if descriptor and task.task_type in descriptor.evidence_required_for and not task.evidence:
         raise SpecialistPolicyError(f"{task.domain} {task.task_type} requires registered evidence")
@@ -96,6 +98,42 @@ def _validate_flamingo(payload: dict[str, Any], task_type: str) -> None:
     if not task_text.strip() or len(task_text) > 4_000:
         raise SpecialistPolicyError(
             "flamingo browser tasks require bounded task text of 1..4000 characters"
+        )
+
+
+CODE_TESTER_CODE_KEYS = ("code", "source", "diff")
+CODE_TESTER_TEXT_BOUNDS = (
+    ("language", 40),
+    ("request", 4_000),
+    ("bug_report", 4_000),
+    ("existing_tests", 12_000),
+)
+
+
+def _validate_code_tester(task: SpecialistTask) -> None:
+    """Bound code-testing delegation to supplied code plus short, explicit context."""
+    payload = task.input
+    if not isinstance(payload, dict):
+        raise SpecialistPolicyError("code_tester input must be an object")
+    for key, limit in CODE_TESTER_TEXT_BOUNDS:
+        value = str(payload.get(key, "") or "")
+        if len(value) > limit:
+            raise SpecialistPolicyError(f"code_tester {key} exceeds the {limit}-character bound")
+    code = " ".join(str(payload.get(key, "") or "") for key in CODE_TESTER_CODE_KEYS).strip()
+    if len(code) > 12_000:
+        raise SpecialistPolicyError("code_tester code under test exceeds the 12000-character bound")
+    if not code and not task.evidence:
+        raise SpecialistPolicyError(
+            "code_tester requires the code under test as bounded input text (code, source, or diff) "
+            "or as registered evidence"
+        )
+    if task.task_type == "regression_probe" and not str(payload.get("bug_report", "")).strip():
+        raise SpecialistPolicyError("code_tester regression_probe requires a bug_report describing the defect")
+    if task.task_type == "coverage_gap_audit" and not str(
+        payload.get("existing_tests", "")
+    ).strip() and not task.evidence:
+        raise SpecialistPolicyError(
+            "code_tester coverage_gap_audit requires existing_tests text or registered evidence"
         )
 
 

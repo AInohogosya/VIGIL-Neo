@@ -2944,6 +2944,11 @@ async function refreshSharedServerState() {
     if (i18n && i18n.strings) Object.assign(I18N, i18n.strings);
     if (i18n && i18n.lang) state.lang = i18n.lang;
     applyI18n();
+    try {
+      const brandRes = await fetch("/api/branding");
+      const brand = await brandRes.json();
+      if (brand && brand.display_name && window.VIGILBrand) window.VIGILBrand.apply(brand.display_name);
+    } catch { /* branding is best-effort */ }
     await Promise.all([loadSettings(true), loadTranscript(), pollStatus()]);
   } catch { /* retry on the next shared state update */ }
   finally { sharedServerSyncInFlight = false; }

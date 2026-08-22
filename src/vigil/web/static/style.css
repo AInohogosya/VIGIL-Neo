@@ -886,7 +886,7 @@ html[data-theme="dark"] .stage-bg-btn[data-bg="abstract"] .stage-bg-swatch {
 .msg.user .msg-time { color: rgba(255, 255, 255, 0.7); }
 .msg.vigil { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
 .msg.vigil::before {
-  content: "VIGIL";
+  content: var(--brand-name, "VIGIL");
   display: block;
   font-size: 10px;
   font-weight: 700;

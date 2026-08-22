@@ -224,6 +224,10 @@ class SpecialistService:
             )
         if task.domain == "coding":
             output["apply_status"] = "draft_only"
+        if task.domain == "code_tester":
+            output["execution_status"] = "analysis_only_not_executed"
+            if output.get("verdict") not in {"defects_found", "likely_robust", "cannot_assess"}:
+                output["verdict"] = "cannot_assess"
         if task.domain == "flamingo":
             output.setdefault("agent", "flamingo")
             output.setdefault("unknowns", [])
@@ -260,6 +264,7 @@ class SpecialistService:
             "cybersecurity": "隔離・停止・遮断は提案のみで、本機能から実行されません。",
             "medical": "医療者が原記録・根拠・不確実性を確認し、最終判断してください。",
             "coding": "パッチは下書きです。ファイル変更、コマンド実行、デプロイは実行されません。",
+            "code_tester": "テストは設計と下書きのみです。テストの実行、ファイル変更、コマンド実行は行われません。予測された欠陥は実行して確認するまで確定ではありません。",
             "flamingo": "ブラウザ操作はローカルのFlamingoエージェントが実行します。ブラウザウィンドウが表示されます（VIGIL_FLAMINGO_HEADLESS=1で非表示）。任意のサイトを開けますが、CAPTCHA回避や認証情報入力は行いません。結果は実行レシートの通りです。",
         }
         if task.domain in by_domain:

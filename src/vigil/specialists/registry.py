@@ -106,6 +106,33 @@ SPECIALIST_REGISTRY: tuple[SpecialistDescriptor, ...] = (
         requires_review_for=("patch_draft",),
     ),
     SpecialistDescriptor(
+        id="code_tester",
+        label="Code Tester",
+        label_ja="コードテスター",
+        purpose=(
+            "relentless adversarial testing analysis of supplied code: exhaustive test design, "
+            "failure hunting, coverage-gap audits, flakiness diagnosis, and regression probes"
+        ),
+        task_types=(
+            "test_design",
+            "failure_hunt",
+            "coverage_gap_audit",
+            "flaky_diagnosis",
+            "regression_probe",
+        ),
+        allowed_roles=("operator", "developer", "maintainer", "reviewer", "auditor"),
+        forbidden=(
+            "file writes",
+            "command execution",
+            "test execution",
+            "secret access",
+            "deployment",
+            "testing against production or third-party systems",
+        ),
+        requires_review_for=("failure_hunt", "regression_probe"),
+        required_context=("code under test as bounded input text or registered evidence",),
+    ),
+    SpecialistDescriptor(
         id="flamingo",
         label="Flamingo Browser",
         label_ja="Flamingo ブラウザ操作",

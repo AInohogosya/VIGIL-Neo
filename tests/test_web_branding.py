@@ -147,3 +147,10 @@ class TestBrandingServer:
         r = httpx.get(url + "brand.js")
         assert r.status_code == 200
         assert "VIGILBrand" in r.text
+
+    def test_chat_bubble_label_follows_brand_variable(self, web_server):
+        url, _ = web_server
+        css = httpx.get(url + "style.css").text
+        assert 'content: var(--brand-name, "VIGIL")' in css
+        js = httpx.get(url + "brand.js").text
+        assert "--brand-name" in js

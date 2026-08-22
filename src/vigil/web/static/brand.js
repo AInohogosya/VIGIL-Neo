@@ -70,6 +70,14 @@
     if (next && next !== document.title) document.title = next;
   }
 
+  // CSS pseudo-elements (e.g. the chat bubble sender label) cannot be reached
+  // by DOM text replacement, so mirror the current name into a custom property
+  // that style.css consumes via content: var(--brand-name, "VIGIL").
+  function applyBrandProperty() {
+    const cssString = `"${current.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    document.documentElement.style.setProperty("--brand-name", cssString);
+  }
+
   let observer = null;
   let pending = null;
   const schedule = () => {
@@ -83,6 +91,7 @@
   function applyAll() {
     if (observer) observer.disconnect();
     try {
+      applyBrandProperty();
       applyTitle();
       walk(document.body);
     } finally {
@@ -108,6 +117,7 @@
     },
   };
 
+  applyBrandProperty();
   applyTitle();
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", () => {

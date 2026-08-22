@@ -19,7 +19,7 @@ def test_catalog_and_policy_are_derived_from_one_registry() -> None:
 
     assert catalog["schema_version"] == "specialist-catalog/v2"
     assert catalog["source"] == "runtime_registry"
-    assert catalog["count"] == len(ids) == 6
+    assert catalog["count"] == len(ids) == 7
     assert [item["id"] for item in catalog["specialists"]] == ids
     assert list(SPECIALIST_DEFINITIONS) == ids
     assert list(TASK_TYPES) == ids

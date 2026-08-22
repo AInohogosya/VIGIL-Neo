@@ -75,13 +75,14 @@ def test_web_runtime_exposes_runtime_specialist_catalog(tmp_path) -> None:
 
     catalog = WebRuntime(cfg).specialist_inventory()
 
-    assert catalog["count"] == 6
+    assert catalog["count"] == 7
     assert [item["id"] for item in catalog["specialists"]] == [
         "sales",
         "cybersecurity",
         "research",
         "medical",
         "coding",
+        "code_tester",
         "flamingo",
     ]
 
