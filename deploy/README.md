@@ -78,22 +78,24 @@ launchctl load <demesne>/deploy/units/vigil-core.plist
 
 ## Signed webhook receiver
 
-The dashboard remains a localhost-only operator surface. WhatsApp and WeChat
-callbacks must use the separate receiver, which exposes only signed webhook
-routes and does not serve dashboard HTML or APIs:
+The dashboard remains a localhost-only operator surface. WhatsApp, WeChat, and
+Discord interaction callbacks must use the separate receiver, which exposes only
+signed webhook routes and does not serve dashboard HTML or APIs:
 
 ```bash
 vigil webhooks --host 127.0.0.1 --port 8788
 ```
 
 Place a TLS-terminating reverse proxy in front of this listener and publish only
-`/webhook/whatsapp` and `/webhook/wechat`. Do not publish the dashboard port.
+`/webhook/whatsapp`, `/webhook/wechat`, and `/webhook/discord`. Do not publish
+the dashboard port.
 A non-local bind is refused unless the operator explicitly supplies
 `--tls-proxy`; that flag is a confirmation, not TLS itself. Configure the public
 HTTPS callback URL in each provider only after the proxy is working and the
 corresponding secret, signature key, and allowlist have been configured.
 
 Discord ordinary bot messages are received through the Discord Gateway rather
-than this HTTP receiver. Enable the Guild Messages and Message Content intents
+than this HTTP receiver; the `/webhook/discord` route handles signed
+interactions (slash commands and the `PING` handshake) instead. Enable the Guild Messages and Message Content intents
 in the Discord Developer Portal, then configure `discord.allowed_channels` (or
 `VIGIL_DISCORD_CHANNELS`) with the allowed channel snowflakes.

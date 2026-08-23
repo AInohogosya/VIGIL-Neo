@@ -64,6 +64,10 @@ MAX_CHAT_BODY_BYTES = 24 * 1024 * 1024
 DASHBOARD_COOKIE = "vigil_dashboard_capability"
 DASHBOARD_ROLES = ("operator", "sales_rep", "soc_analyst", "researcher", "developer")
 DASHBOARD_AUTH_PATHS = frozenset({"/", "/index.html", "/specialists", "/specialists.html"})
+# Every signed provider webhook the dashboard can terminate. The isolated
+# receiver (``webhook_only``) must expose exactly these paths, so keep new
+# channels in this set instead of inline literals.
+WEBHOOK_PATHS = frozenset({"/webhook/whatsapp", "/webhook/wechat", "/webhook/discord"})
 
 
 
@@ -138,7 +142,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
   # ----------------------------------------------------------------- routing --
   def do_GET(self) -> None:  # noqa: N802
     path = urlparse(self.path).path
-    if self.server.webhook_only and path not in {"/webhook/whatsapp", "/webhook/wechat"}:
+    if self.server.webhook_only and path not in WEBHOOK_PATHS:
         return self._json({"error": "webhook endpoint not found"}, status=404)
     try:
       if (path.startswith("/api/") or path in DASHBOARD_AUTH_PATHS) and not self._dashboard_authorized():
@@ -222,6 +226,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
       # Webhook verification endpoints (GET)
       if path == "/webhook/whatsapp":
         return self._webhook_whatsapp_verify()
+      if path == "/webhook/discord":
+        return self._webhook_discord_verify()
       if path == "/webhook/wechat":
         return self._webhook_wechat_verify()
       return self._json({"error": f"no such endpoint {path}"}, status=404)
@@ -248,7 +254,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
   def do_POST(self) -> None:  # noqa: N802
     path = urlparse(self.path).path
     try:
-      if self.server.webhook_only and path not in {"/webhook/whatsapp", "/webhook/wechat"}:
+      if self.server.webhook_only and path not in WEBHOOK_PATHS:
         self._drain_body()
         return self._json({"error": "webhook endpoint not found"}, status=404)
       if path.startswith("/api/") and not self._dashboard_authorized():
@@ -256,6 +262,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._json({"error": "unauthorized"}, status=401)
       if path == "/webhook/whatsapp":
         return self._run_async_webhook(self._webhook_whatsapp_receive())
+      if path == "/webhook/discord":
+        return self._run_async_webhook(self._webhook_discord_receive())
       if path == "/webhook/wechat":
         return self._run_async_webhook(self._webhook_wechat_receive())
       try:
@@ -992,7 +1000,7 @@ def serve_webhooks(
   host: str = "127.0.0.1",
   port: int = 8788,
 ) -> None:
-  """Run an isolated WhatsApp/WeChat receiver without dashboard routes.
+  """Run an isolated WhatsApp/WeChat/Discord receiver without dashboard routes.
 
   This listener deliberately terminates only plain HTTP. Production exposure
   must be through a TLS-terminating reverse proxy, while the dashboard remains
