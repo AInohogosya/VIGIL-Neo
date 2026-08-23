@@ -108,11 +108,6 @@ class InitiativeEngine:
             }:
                 self.store.set_proposal_status(proposal.id, ProposalStatus.SUPPRESSED)
                 continue
-            budget = self.store.budget_status(engagement.id)
-            exhausted = any(item["consumed"] >= item["limit"] for item in budget.values())
-            if exhausted:
-                self.store.set_proposal_status(proposal.id, ProposalStatus.SUPPRESSED)
-                continue
             # Inputs deliberately come from explicit durable state rather than a
             # model's self-reported confidence.  Higher cost/risk reduces priority.
             deadline_pressure = 0.25 if proposal.source in {"time", "deadline"} else 0.0

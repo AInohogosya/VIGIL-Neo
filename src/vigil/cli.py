@@ -1299,8 +1299,6 @@ def _build_core_runtime(
     executive = ExecutiveController(
         store=agency_store, lifecycle=lifecycle, orchestrator=governed_orchestrator, cortex=cortex,
         verification=VerificationEngine(store=agency_store), communication=communication,
-        max_actions=int(cfg.get("agency", "max_actions_per_activation", default=6)),
-        max_model_rounds=int(cfg.get("agency", "max_model_rounds_per_activation", default=4)),
         max_seconds=int(cfg.get("agency", "max_activation_seconds", default=300)),
     ) if agency_enabled else None
     deliberation_store = DeliberationStore(memory.db)

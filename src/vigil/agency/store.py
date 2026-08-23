@@ -534,31 +534,15 @@ class AgencyStore:
         )
         return _manifest(row) if row else None
 
-    def consume_budget(self, engagement_id: str, kind: str, amount: float) -> bool:
-        if amount < 0:
-            raise ValueError("budget consumption must be non-negative")
-        now = utc_now()
-        with self.db.transaction() as conn:
-            row = conn.execute(
-                "SELECT limit_value, consumed_value FROM governance_resource_budgets WHERE engagement_id=? AND kind=?",
-                (engagement_id, kind),
-            ).fetchone()
-            if row is None:
-                return False
-            if float(row["consumed_value"]) + amount > float(row["limit_value"]):
-                return False
-            conn.execute(
-                "UPDATE governance_resource_budgets SET consumed_value=consumed_value+?, updated_at=? WHERE engagement_id=? AND kind=?",
-                (amount, now, engagement_id, kind),
-            )
-        return True
-
     def budget_status(self, engagement_id: str) -> dict[str, dict[str, float]]:
         rows = self.db.query(
             "SELECT kind, limit_value, consumed_value FROM governance_resource_budgets WHERE engagement_id=? ORDER BY kind", (engagement_id,)
         )
         return {
-            str(row["kind"]): {"limit": float(row["limit_value"]), "consumed": float(row["consumed_value"])}
+            str(row["kind"]): {
+                "limit": float(row["limit_value"]), "consumed": float(row["consumed_value"]),
+                "enforced": False,
+            }
             for row in rows
         }
 

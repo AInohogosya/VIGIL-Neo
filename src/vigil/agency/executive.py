@@ -41,8 +41,6 @@ class ExecutiveController:
         cortex: Any,
         verification: VerificationEngine,
         communication: CommunicationSteward | None = None,
-        max_actions: int = 6,
-        max_model_rounds: int = 4,
         max_seconds: int = 300,
     ) -> None:
         self.store = store
@@ -51,8 +49,6 @@ class ExecutiveController:
         self.cortex = cortex
         self.verification = verification
         self.communication = communication
-        self.max_actions = max_actions
-        self.max_model_rounds = max_model_rounds
         self.max_seconds = max_seconds
 
     async def activate(self, proposal_id: str) -> dict[str, Any]:
@@ -105,7 +101,7 @@ class ExecutiveController:
                 summary="Cortex output was not a valid structured action proposal.",
             )
             return {"status": "blocked", "reason": "invalid_model_output"}
-        acts = list(thought.acts)[: self.max_actions]
+        acts = list(thought.acts)
         if not acts:
             self.lifecycle.checkpoint_step(
                 engagement.id, step.id, status=StepStatus.BLOCKED, evidence_ids=(),
@@ -118,9 +114,6 @@ class ExecutiveController:
             results.append(result)
             if result["status"] != "completed":
                 break
-            # A plan step is deliberately single-effect by default.  A model
-            # cannot turn one planned step into an unbounded edit/test loop.
-            break
         self.store.set_proposal_status(proposal.id, ProposalStatus.CONSUMED)
         return {"status": "activated", "engagement_id": engagement.id, "step_id": step.id, "results": results}
 
@@ -149,7 +142,6 @@ class ExecutiveController:
             self.lifecycle.transition(engagement_id, EngagementStatus.NEEDS_APPROVAL, force=True)
             return {"status": "held", "intent_id": result.intent_id, "reasons": result.held_reason_codes}
         if result.receipt.ok:
-            self.store.consume_budget(engagement_id, "tool_runs", 1.0)
             self.lifecycle.checkpoint_step(
                 engagement_id, step_id, status=StepStatus.COMPLETED, evidence_ids=evidence,
                 summary="Governed action completed with an executor receipt.",

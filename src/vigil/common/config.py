@@ -56,8 +56,6 @@ DEFAULTS: dict[str, Any] = {
     "agency": {
         "enabled": False,
         "max_active_engagements": 2,
-        "max_actions_per_activation": 6,
-        "max_model_rounds_per_activation": 4,
         "max_activation_seconds": 300,
         "idle_poll_seconds": 30,
         "idle_chat_enabled": False,
@@ -226,8 +224,7 @@ def _validate_agency(agency: Any) -> None:
     if not isinstance(agency.get("enabled", False), bool):
         raise ConfigRefusedError("agency.enabled must be a boolean")
     for key, minimum in (
-        ("max_active_engagements", 1), ("max_actions_per_activation", 1),
-        ("max_model_rounds_per_activation", 1), ("max_activation_seconds", 1),
+        ("max_active_engagements", 1), ("max_activation_seconds", 1),
         ("idle_poll_seconds", 1),
     ):
         try:
@@ -269,11 +266,6 @@ def _validate_agency(agency: Any) -> None:
         quiet_value = str(communication.get(key, DEFAULTS["agency"]["communication"][key]))
         if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", quiet_value):
             raise ConfigRefusedError(f"agency.communication.{key} must use HH:MM")
-    budgets = agency.get("budgets", {})
-    if not isinstance(budgets, dict) or any(int(value) < 0 for value in budgets.values()):
-        raise ConfigRefusedError("agency.budgets must contain non-negative integer limits")
-
-
 def validate_governance(gov: dict[str, Any]) -> dict[str, Any]:
     """Refuse configurations that would invite Section 0.1 violations."""
     for key in _GOVERNANCE_KEYS:
