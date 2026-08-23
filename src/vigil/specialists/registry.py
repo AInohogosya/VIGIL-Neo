@@ -99,10 +99,13 @@ SPECIALIST_REGISTRY: tuple[SpecialistDescriptor, ...] = (
         id="coding",
         label="Coding",
         label_ja="コーディング",
-        purpose="repository assessment, architecture and code review, patch drafts, and test planning",
+        purpose=(
+            "repository assessment, architecture and code review, patch drafting and application "
+            "through the executor sandbox, and test planning"
+        ),
         task_types=("architecture_review", "code_review", "patch_draft", "repo_assessment", "test_plan"),
         allowed_roles=("operator", "developer", "maintainer", "reviewer", "auditor"),
-        forbidden=("file writes", "command execution", "secret access", "deployment"),
+        forbidden=("command execution", "secret access", "deployment"),
         requires_review_for=("patch_draft",),
     ),
     SpecialistDescriptor(

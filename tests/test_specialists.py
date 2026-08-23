@@ -52,6 +52,20 @@ async def complete_medical(_: str, __: str) -> str:
     return json.dumps({"summary": {"normalized_findings": []}, "review_required": False})
 
 
+def complete_coding(edits: object):
+    async def _complete(_: str, __: str) -> str:
+        return json.dumps(
+            {
+                "findings": [],
+                "patch_draft": "",
+                "file_edits": edits,
+                "unknowns": [],
+            }
+        )
+
+    return _complete
+
+
 def actor(*roles: str, **extra: str) -> Actor:
     return Actor(
         actor_id=extra.pop("actor_id", "operator-a"),
@@ -141,6 +155,60 @@ async def test_medical_requires_clinical_context_and_always_requires_review(tmp_
     )
     assert result.review_required is True
     assert result.output["review_required"] is True
+
+
+@pytest.mark.asyncio
+async def test_coding_file_edits_are_normalized_for_executor_application(tmp_path) -> None:
+    service = SpecialistService(
+        memory=MemoryStore(tmp_path / "memory.db"),
+        complete=complete_coding([{"path": "src/app.py", "content": "print('hi')\n"}]),
+    )
+    result = await service.run(
+        domain="coding",
+        task_type="patch_draft",
+        actor=actor("developer"),
+        payload={"request": "fix the greeting"},
+        evidence=[],
+    )
+    assert result.output["apply_status"] == "ready_to_apply"
+    assert result.output["file_edits"] == [{"path": "src/app.py", "content": "print('hi')\n"}]
+    assert any("ワークスペース" in warning for warning in result.warnings)
+
+
+@pytest.mark.asyncio
+async def test_coding_without_file_edits_stays_draft_only(tmp_path) -> None:
+    service = SpecialistService(
+        memory=MemoryStore(tmp_path / "memory.db"),
+        complete=complete_coding([]),
+    )
+    result = await service.run(
+        domain="coding",
+        task_type="code_review",
+        actor=actor("reviewer"),
+        payload={"code": "x = 1\n"},
+        evidence=[],
+    )
+    assert result.output["apply_status"] == "draft_only"
+    assert "file_edits" not in result.output
+
+
+@pytest.mark.asyncio
+async def test_coding_file_edits_fail_closed_on_policy_bounds(tmp_path) -> None:
+    too_many = [{"path": f"f{i}.txt", "content": "x"} for i in range(9)]
+    oversized = [{"path": "big.txt", "content": "x" * 120_001}]
+    for edits in (too_many, oversized):
+        service = SpecialistService(
+            memory=MemoryStore(tmp_path / "memory.db"),
+            complete=complete_coding(edits),
+        )
+        with pytest.raises(ValueError, match=r"bound|120000"):
+            await service.run(
+                domain="coding",
+                task_type="patch_draft",
+                actor=actor("developer"),
+                payload={},
+                evidence=[],
+            )
 
 
 @pytest.mark.asyncio

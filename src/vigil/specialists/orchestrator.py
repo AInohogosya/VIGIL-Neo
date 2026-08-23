@@ -15,7 +15,7 @@ from vigil.specialists.registry import specialist_catalog as runtime_specialist_
 from vigil.specialists.registry import specialist_definitions, specialist_descriptor
 from vigil.specialists.service import SpecialistService
 
-ORCHESTRATOR_PROMPT_VERSION = "specialist-orchestration-2.1.0"
+ORCHESTRATOR_PROMPT_VERSION = "specialist-orchestration-2.2.0"
 # Compatibility projection for the Cortex prompt.  Do not create a second
 # registry here: this is always derived from specialists.registry.
 SPECIALIST_DEFINITIONS: dict[str, dict[str, Any]] = specialist_definitions()
@@ -57,7 +57,7 @@ def orchestrator_instructions() -> str:
             "Never invent roles, consent, patient references, citations, source locators, approval, or tool results.",
             "For medical tasks, automatic delegation is prohibited because the core has no clinician identity or consent context. Tell the user to use the Clinical Support surface with an authenticated clinician context.",
             "For security, every result is defensive analysis or a response proposal only; never imply execution occurred.",
-            "For coding analysis, every delegate_specialist patch is draft_only; never imply a file was changed. For explicit code-file creation, use the code savant through spawn_savant (kind code; seven remains a compatibility alias) and report executor receipts accurately.",
+            "For coding work, set input.apply=true only when the user explicitly asked for files to be changed; the executor then applies the specialist's file_edits inside the workspace sandbox and refuses paths outside it. Never claim a file was changed without an executor receipt confirming it. For explicit code-file creation you may also use the code savant through spawn_savant (kind code; seven remains a compatibility alias) and report executor receipts accurately.",
             "For code_tester, pass the code under test as bounded text in input.code (or input.source / input.diff; 1..12000 characters total) or attach it as registered evidence, keep optional input.language, input.request, and input.existing_tests short, and supply input.bug_report for regression_probe. Every result is static analysis plus drafted tests: never imply a test was executed, a defect was confirmed by a run, or coverage was measured.",
             "For research, include evidence with a reproducible locator before delegating extract or report.",
             "For flamingo, browser work runs inside the local Flamingo agent sandbox: pass task text of 1..4000 characters in input.task, optionally a start URL in input.url (or input.start_url), and bare-hostname input.allow_domains. Any public site may be opened; Flamingo's own policy still blocks CAPTCHA evasion and credential entry. Report the run receipt exactly; never imply pages were visited beyond it.",

@@ -223,7 +223,7 @@ class SpecialistService:
                 "Clinical decision support only; no diagnosis, prescription change, final triage, or EHR write."
             )
         if task.domain == "coding":
-            output["apply_status"] = "draft_only"
+            output["apply_status"] = self._normalize_coding_edits(output)
         if task.domain == "code_tester":
             output["execution_status"] = "analysis_only_not_executed"
             if output.get("verdict") not in {"defects_found", "likely_robust", "cannot_assess"}:
@@ -234,6 +234,36 @@ class SpecialistService:
         if task.domain == "research":
             self._validate_research_citations(task, output)
         return output
+
+    @staticmethod
+    def _normalize_coding_edits(output: dict[str, Any]) -> str:
+        """Validate requested file edits; only the executor may apply them.
+
+        Returns "ready_to_apply" when the specialist returned well-formed
+        file_edits for materialization, otherwise "draft_only". Bounds mirror
+        savant artifacts: at most 8 files, 120k characters each.
+        """
+        edits = output.get("file_edits")
+        if not edits:
+            output.pop("file_edits", None)
+            return "draft_only"
+        if not isinstance(edits, list):
+            raise ValueError("coding file_edits must be a list of {path, content} objects")
+        if len(edits) > 8:
+            raise ValueError("coding file_edits exceeds the 8-file bound")
+        normalized: list[dict[str, str]] = []
+        for edit in edits:
+            if not isinstance(edit, dict):
+                raise ValueError("coding file_edits must be a list of {path, content} objects")
+            path = str(edit.get("path", "")).strip()
+            content = edit.get("content", "")
+            if not path or len(path) > 512:
+                raise ValueError("coding file_edits entries require a bounded path")
+            if not isinstance(content, str) or len(content) > 120_000:
+                raise ValueError("coding file_edits content must be text within 120000 characters")
+            normalized.append({"path": path, "content": content})
+        output["file_edits"] = normalized
+        return "ready_to_apply"
 
     @staticmethod
     def _validate_research_citations(task: SpecialistTask, output: dict[str, Any]) -> None:
@@ -263,7 +293,7 @@ class SpecialistService:
             "sales": "外部送信、CRM書込み、価格・割引・契約の確定は実行されません。",
             "cybersecurity": "隔離・停止・遮断は提案のみで、本機能から実行されません。",
             "medical": "医療者が原記録・根拠・不確実性を確認し、最終判断してください。",
-            "coding": "パッチは下書きです。ファイル変更、コマンド実行、デプロイは実行されません。",
+            "coding": "file_edits は実行サンドボックス経由でワークスペース内のファイルにのみ適用されます。コマンド実行、秘密情報へのアクセス、デプロイは実行されません。",
             "code_tester": "テストは設計と下書きのみです。テストの実行、ファイル変更、コマンド実行は行われません。予測された欠陥は実行して確認するまで確定ではありません。",
             "flamingo": "ブラウザ操作はローカルのFlamingoエージェントが実行します。ブラウザウィンドウが表示されます（VIGIL_FLAMINGO_HEADLESS=1で非表示）。任意のサイトを開けますが、CAPTCHA回避や認証情報入力は行いません。結果は実行レシートの通りです。",
         }
