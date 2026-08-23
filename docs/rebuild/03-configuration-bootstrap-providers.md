@@ -20,14 +20,14 @@ permission_overrides:
 threshold: {quiet_hours: {start: "22:00", end: "08:00"}, max_daily_letters: 20, social_debt_limit: 3}
 media: {policy: metadata_only}
 gateway: {queues: auto, webhook_port: 8765, ack: {enabled: {telegram: true, discord: true, whatsapp: true, wechat: true, web: true, cui: true, cli: true}, model_override: null}}
-core: {tick_quota_seconds: 30.0, obsession_timeout_seconds: 600, parse_retries_cortex: 10, thinking_level: medium, max_acts_per_thought: 0}
+core: {tick_quota_seconds: 30.0, obsession_timeout_seconds: 600, parse_retries_cortex: 10, thinking_level: medium}
 ```
 
 | validation | 有効条件 |
 |---|---|
 | metronome | mapping、min/max は非負、`max >= min` |
 | threshold | mapping、quota/debt 非負、quiet hour は `HH:MM` |
-| core | mapping、quota/timeout 正、retries 非負、thinking は low/medium/high、`max_acts_per_thought` は非負（0 = 無制限） |
+| core | mapping、quota/timeout 正、retries 非負、thinking は low/medium/high |
 | permission mode | policy/auto/god のみ |
 | tools | list または単一 string、unknown act は拒否 |
 | governance | auto switching/tuning は常に false。true は `ConfigRefusedError` |

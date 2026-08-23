@@ -41,7 +41,6 @@ def _core(
     *,
     llm_cortex: Cortex | None = None,
     sleep_runner: SleepPipeline | None = None,
-    max_acts_per_thought: int = 0,
     **kwargs,
 ):
     memory = MemoryStore(demesne / "memory" / "memory.db")
@@ -62,7 +61,6 @@ def _core(
         cortex=llm_cortex or _stub_cortex(),
         executor=executor,
         sleep_runner=sleep_runner,
-        max_acts_per_thought=max_acts_per_thought,
         **kwargs,
     )
 
@@ -1146,41 +1144,6 @@ def test_thought_delivers_every_act_without_message_shaped_cap(demesne):
     assert core.bazaar.obsession is None
 
 
-def test_operator_act_cap_still_bounds_a_thought_when_set(demesne):
-    """An explicit operator cap terminates the focus and leaves no replay."""
-    received: list[str] = []
-
-    async def speak_sink(params: dict) -> str:
-        received.append(str(params["text"]))
-        return "delivered"
-
-    acts = [
-        {
-            "type": "speak",
-            "reason": "one part",
-            "params": {"text": f"part {index}", "context_key": "cui:local:session_default"},
-        }
-        for index in range(9)
-    ]
-
-    async def many_acts_llm(_prompt: str, _purpose: str) -> str:
-        return json.dumps({"thought": "many", "reasoning": "bounded", "acts": acts})
-
-    core = _core(demesne, llm_cortex=Cortex(llm=many_acts_llm), max_acts_per_thought=8)
-    core.executor._speak_sink = speak_sink
-    event = core.sensorium.normalize(
-        source="cui",
-        channel="cui",
-        context_key="cui:local:session_default",
-        salience=0.95,
-        payload={"text": "send parts"},
-    )
-    core.sensorium.emit(event)
-    asyncio.run(core.run(ticks=2))
-
-    assert received == [f"part {index}" for index in range(8)]
-    assert core.state.obsession_focus is None
-    assert core.bazaar.obsession is None
 
 
 

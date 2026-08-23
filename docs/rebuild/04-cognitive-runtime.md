@@ -36,7 +36,7 @@ constructor は demesne root、memory、sensorium、loom、creed、metronome、v
 2. Sensorium を drain し、event を Loom、context registry、Focus candidate へ反映する。
 3. open urge、due vow、user event 等を Bazaar で選ぶ。候補なしなら checkpoint して return。
 4. obsession を enter し、Cortex thought task を開始する。同一 focus の二重実行はしない。
-5. Thought を Loom に書き、acts を順番に実行する。continuation はモデルが act を提案しなくなる（タスク完結）まで続く。既定では act 数上限はない。運用者は `core.max_acts_per_thought` で明示的な上限を設定できる（0 = 無制限）。能力はメッセージの構造に依存しない。
+5. Thought を Loom に書き、acts を順番に実行する。continuation はモデルが act を提案しなくなる（タスク完結）まで続く。act 数の操作上限はない。能力はメッセージの構造に依存しない。
 6. non-speak Receipt は `{stdout, stderr, output, exit_code, ok, error}` にし、次 prompt へ渡す。`{{tool_output}}`、`{{shell_output}}`、`{{tool_result}}`、`{{shell_result}}` を再帰置換する。
 7. handler 外の exception も synthetic failure Receipt にし、残り act を可能な限り続ける。
 8. user focus が provider/parse failure で reply を得られず、明示的な no-reply でなければ fallback `I’m here, but I couldn’t process that fully. Please try again.` を speak する。
