@@ -98,7 +98,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "media": {"policy": "metadata_only"},
     "gateway": {"queues": "auto", "webhook_port": 8765, "ack": {"enabled": {"telegram": True, "discord": True, "whatsapp": True, "wechat": True, "web": True, "cui": True, "cli": True}, "model_override": None}},
-    "core": {"tick_quota_seconds": 30.0, "obsession_timeout_seconds": 600, "parse_retries_cortex": 10, "thinking_level": "medium", "max_acts_per_thought": 0},
+    "core": {"tick_quota_seconds": 30.0, "obsession_timeout_seconds": 600, "parse_retries_cortex": 10, "thinking_level": "medium"},
 }
 
 _GOVERNANCE_KEYS = ("allow_auto_tuning",)
@@ -130,8 +130,6 @@ def _validate_config_data(data: dict[str, Any]) -> None:
         raise ConfigRefusedError("core timeouts must be positive")
     if int(core.get("parse_retries_cortex", 0)) < 0:
         raise ConfigRefusedError("core.parse_retries_cortex must be non-negative")
-    if int(core.get("max_acts_per_thought", 0)) < 0:
-        raise ConfigRefusedError("core.max_acts_per_thought must be non-negative (0 = unlimited)")
     thinking_level = str(core.get("thinking_level", "medium"))
     if thinking_level not in {"low", "medium", "high"}:
         raise ConfigRefusedError("core.thinking_level must be low, medium, or high")

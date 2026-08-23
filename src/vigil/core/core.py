@@ -147,7 +147,6 @@ class VigilCore:
         executive_controller: Any | None = None,
         idle_chat_enabled: bool = False,
         idle_chat_context_key: str = DEFAULT_CONTEXT,
-        max_acts_per_thought: int = 0,
     ) -> None:
         self.demesne_root = Path(demesne_root)
         self.memory = memory
@@ -176,9 +175,6 @@ class VigilCore:
         self.executive_controller = executive_controller
         self.idle_chat_enabled = idle_chat_enabled
         self.idle_chat_context_key = idle_chat_context_key
-        # 0 means unlimited: work ends when the task ends, not when an act
-        # counter trips. A positive value is an explicit operator cap.
-        self.max_acts_per_thought = max(0, int(max_acts_per_thought))
         self.state = State()
         self.state_path = self.demesne_root / "hearth" / "state.json"
         self.context_path = context_path(self.demesne_root)
@@ -871,8 +867,6 @@ class VigilCore:
 
         signature = _batch_signature(acts)
         while True:
-            if self.max_acts_per_thought and executed >= self.max_acts_per_thought:
-                break
             if not acts:
                 if last_tool_result is None or not continue_after_tool:
                     break
@@ -988,17 +982,6 @@ class VigilCore:
                 last_tool_result = None
             elif act.type != "speak":
                 last_tool_result = self._tool_result_from_receipt(receipt)
-        if acts:
-            self.loom.append(
-                "event",
-                "operator act cap reached; focus terminated",
-                context_key=ctx,
-                focus_id=focus.focus_id,
-            )
-            if focus.source == "user" and not speak_succeeded and not reply_withheld:
-                await self._fallback_reply(focus, ctx)
-            self._exit_obsession(focus.focus_id, "operator act cap reached")
-            return
         if focus.source == "user" and not speak_succeeded and not reply_withheld:
             await self._fallback_reply(focus, ctx)
         if last_goal_id and self.governed_orchestrator is not None:

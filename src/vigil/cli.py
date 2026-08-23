@@ -1329,7 +1329,6 @@ def _build_core_runtime(
         idle_chat_context_key=str(
             cfg.get("agency", "idle_chat_context_key", default="cli:local:session_default")
         ),
-        max_acts_per_thought=int(cfg.get("core", "max_acts_per_thought", default=0)),
     )
     executor.bind_sleep_request(core.request_sleep)
 

@@ -70,7 +70,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .msg.audit-long { max-height: 190px; overflow: hidden; position: relative; }
 .msg.audit-long::after { content: ""; position: absolute; inset: auto 0 0; height: 48px; background: linear-gradient(transparent, var(--accent-strong)); pointer-events: none; }
 .audit-expand-message { align-self: flex-end; margin: -8px 0 8px; font-size: 12px; }
-.composer { border: 1px solid var(--border-strong); box-shadow: 0 -10px 28px color-mix(in srgb, var(--bg) 85%, transparent); }
+.composer { padding-top: 14px; }
 .audit-chat-context { display: flex; flex-wrap: wrap; gap: 7px; padding: 8px 0 0; }
 .audit-context-chip { border: 1px solid var(--border); border-radius: 999px; padding: 4px 8px; font-size: 11px; color: var(--text-dim); background: var(--audit-surface); }
 
