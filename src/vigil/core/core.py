@@ -292,7 +292,7 @@ class VigilCore:
                         focus_id=obsession["focus_id"],
                         title=obsession["title"],
                         salience=float(obsession.get("salience", 1.0)),
-                        source="obsession_restored",
+                        source=str(obsession.get("source") or "obsession_restored"),
                         payload=obsession.get("payload", {}),
                     )
                     self.bazaar.set_obsession(focus)
@@ -515,7 +515,7 @@ class VigilCore:
         if pressure >= SLEEP_PRESSURE_THRESHOLD and self.sleep_runner and not self._sleep_task:
             self._request_sleep(f"sleep pressure {pressure:.2f}")
 
-        focus = self.bazaar.select(self.candidates, vows=self._vow_focuses())
+        selected_focus = self.bazaar.select(self.candidates, vows=self._vow_focuses())
         self.candidates.clear()
 
         self.state.last_tick_id = tick.tick_id
@@ -523,25 +523,26 @@ class VigilCore:
         self.state.tick_count += 1
         self.persist_context()
 
-        if focus is not None:
+        if selected_focus is not None:
             self.loom.append(
                 "thought",
-                f"focus taken: {focus.title}",
+                f"focus taken: {selected_focus.title}",
                 context_key=DEFAULT_CONTEXT,
-                focus_id=focus.focus_id,
-                source=focus.source,
+                focus_id=selected_focus.focus_id,
+                source=selected_focus.source,
             )
             if self._thought_busy():
-                if focus.focus_id == self._active_thought_focus_id:
+                if selected_focus.focus_id == self._active_thought_focus_id:
                     log.debug(
-                        "focus %s already in flight; skipping duplicate selection", focus.focus_id
+                        "focus %s already in flight; skipping duplicate selection",
+                        selected_focus.focus_id,
                     )
                     return
-                log.debug("cortex busy: defocussing %s", focus.focus_id)
-                self._requeue_focus(focus)
+                log.debug("cortex busy: defocussing %s", selected_focus.focus_id)
+                self._requeue_focus(selected_focus)
                 return
-            self._active_thought_focus_id = focus.focus_id
-            self._thought_task = asyncio.create_task(self._run_tracked_thought(focus))
+            self._active_thought_focus_id = selected_focus.focus_id
+            self._thought_task = asyncio.create_task(self._run_tracked_thought(selected_focus))
 
     async def _run_tracked_thought(self, focus: Focus) -> None:
         try:
@@ -697,6 +698,7 @@ class VigilCore:
             "focus_id": focus.focus_id,
             "title": focus.title,
             "salience": focus.salience,
+            "source": focus.source,
             "payload": focus.payload,
         }
         self.loom.append(

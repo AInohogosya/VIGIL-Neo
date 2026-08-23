@@ -278,6 +278,35 @@ class Cortex:
                 reasoning=str(data["reasoning"]),
                 acts=acts,
             )
+        if candidate is None:
+            fenced = text.strip()
+            if fenced.startswith("```"):
+                first_newline = fenced.find("\n")
+                closing = fenced.rfind("```")
+                if first_newline != -1 and closing > first_newline:
+                    stripped = fenced[first_newline + 1 : closing].strip()
+                    try:
+                        data = json.loads(stripped)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(
+                            "no complete usable thought JSON object in LLM output"
+                        ) from exc
+                    if not isinstance(data, dict) or not {"thought", "reasoning"} <= data.keys():
+                        raise ValueError(
+                            "no complete usable thought JSON object in LLM output"
+                        )
+                    acts = [
+                        Act(
+                            type=str(item.get("type") or ""),
+                            reason=str(item.get("reason") or ""),
+                            params=dict(item.get("params") or {}),
+                        )
+                        for item in data.get("acts") or []
+                        if isinstance(item, dict)
+                    ]
+                    candidate = Thought(
+                        thought=str(data["thought"]), reasoning=str(data["reasoning"]), acts=acts
+                    )
         if candidate is not None:
             return candidate
         raise ValueError("no complete usable thought JSON object in LLM output")

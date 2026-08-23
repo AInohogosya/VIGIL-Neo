@@ -118,6 +118,17 @@ def test_cortex_normalizes_single_edit_patch_list() -> None:
     assert thought.acts[0].params["patch"] == {"old": "CONFIG = {", "new": "PROMPT = '>'\n\nCONFIG = {"}
 
 
+def test_cortex_accepts_fenced_json_response() -> None:
+    payload = {
+        "thought": "answer the operator",
+        "reasoning": "the fenced response is valid JSON",
+        "acts": [{"type": "speak", "reason": "reply directly", "params": {"text": "done"}}],
+    }
+    thought = Cortex._parse(f"```json\n{json.dumps(payload)}\n```")
+    assert thought.thought == "answer the operator"
+    assert thought.acts[0].type == "speak"
+
+
 def test_orchestrator_prompt_contains_definition_and_contract() -> None:
     prompt = orchestrator_instructions()
     assert "delegate_specialist" in prompt

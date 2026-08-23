@@ -896,6 +896,7 @@ class TestContextPersistence:
         assert restarted.state.obsession_focus is not None
         assert restarted.bazaar.obsession is not None
         assert restarted.vitals.obsession_active is True
+        assert restarted.bazaar.obsession.source == "user"
         asyncio.run(restarted.stop())
 
     def test_restore_ignores_missing_context_file(self, demesne):
