@@ -6,6 +6,7 @@ import asyncio
 import math
 import os
 import re
+import shutil
 import signal
 import subprocess
 import time
@@ -121,8 +122,27 @@ class Sandbox:
             if os.environ.get(key):
                 env[key] = os.environ[key]
         env.update(extra or {})
-        node_paths = ["/Users/sasakikousei/.nodebrew/current/bin", "/Users/sasakikousei/.nvm/versions/node/v24.11.1/bin"]
-        env["PATH"] = os.pathsep.join(node_paths + [env.get("PATH", "")])
+        node_paths: list[str] = []
+        if node := shutil.which("node"):
+            node_paths.append(str(Path(node).resolve().parent))
+        else:
+            home = Path.home()
+            version_dirs = sorted(
+                (home / ".nvm" / "versions" / "node").glob("v*"),
+                key=lambda path: path.name,
+            )
+            for candidate in (
+                home / ".local" / "bin",
+                home / ".nodebrew" / "current" / "bin",
+                home / ".volta" / "bin",
+            ):
+                if (candidate / "node").is_file():
+                    node_paths.append(str(candidate))
+            if version_dirs and (version_dirs[-1] / "bin" / "node").is_file():
+                node_paths.append(str(version_dirs[-1] / "bin"))
+
+        if node_paths:
+            env["PATH"] = os.pathsep.join(node_paths + [env.get("PATH", "")])
 
         if self.network_deny:
             env["VIGIL_SANDBOX_NETWORK_DENIED"] = "1"

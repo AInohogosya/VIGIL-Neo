@@ -461,10 +461,6 @@ class Executor:
         read_only_prefixes = ("find ", "ls ", "stat ", "wc ", "cat ", "pwd")
         if cwd == Path("/") and command.lstrip().startswith(read_only_prefixes):
             cwd = self.workspace
-        if command.strip() == "build-vigil-forge.sh" or command.strip().endswith("/build-vigil-forge.sh"):
-            recipe = Path("/Users/sasakikousei/Desktop/VIGIL-FORGE/build-vigil-forge.sh")
-            if recipe.is_file():
-                command = f"bash {recipe} {self.workspace}"
 
         exit_code, out, err, dur = await self.sandbox.run(
             command,

@@ -10,6 +10,18 @@ NC='\033[0m'
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+find_python() {
+  local candidate
+  for candidate in "${VIGIL_PYTHON:-}" python3.13 python3.12 python3.11 python3 python; do
+    [[ -z "$candidate" ]] && continue
+    command -v "$candidate" >/dev/null 2>&1 || continue
+    "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1 || continue
+    command -v "$candidate"
+    return 0
+  done
+  return 1
+}
+
 HOST="127.0.0.1"
 PORT=8787
 LANG=""
@@ -59,17 +71,38 @@ echo -e "${CYAN}Language: ${LANG}${NC}"
 
 need_setup=false
 
-if [[ ! -d ".venv" ]]; then
-  echo -e "${CYAN}Creating virtual environment...${NC}"
-  python3 -m venv .venv
-  need_setup=true
-fi
-
 # Always use the venv-local python/vigil, never a global install.  The source
 # directory comes first so a copied project cannot accidentally start a stale
 # editable installation from another worktree.
-PY="./.venv/bin/python"
-VIGIL="./.venv/bin/vigil"
+
+VENV_BIN="$SCRIPT_DIR/.venv/bin"
+PY="$VENV_BIN/python"
+if [[ ! -x "$PY" ]] && [[ -x "$SCRIPT_DIR/.venv/Scripts/python.exe" ]]; then
+  VENV_BIN="$SCRIPT_DIR/.venv/Scripts"
+  PY="$VENV_BIN/python.exe"
+fi
+VIGIL="$VENV_BIN/vigil"
+
+if [[ -x "$PY" ]] && ! "$PY" -c 'pass' >/dev/null 2>&1; then
+  echo -e "${YELLOW}The bundled virtual environment is not runnable here. Recreating it.${NC}"
+  rm -rf "$SCRIPT_DIR/.venv"
+fi
+
+if [[ ! -x "$PY" ]]; then
+  if ! PYTHON="$(find_python)"; then
+    echo -e "${RED}Python 3.11 or newer is required. Install python3 or set VIGIL_PYTHON.${NC}"
+    exit 1
+  fi
+  echo -e "${CYAN}Creating virtual environment with $(basename "$PYTHON")...${NC}"
+  "$PYTHON" -m venv .venv
+  if [[ ! -x "$PY" ]] && [[ -x "$SCRIPT_DIR/.venv/Scripts/python.exe" ]]; then
+    VENV_BIN="$SCRIPT_DIR/.venv/Scripts"
+    PY="$VENV_BIN/python.exe"
+    VIGIL="$VENV_BIN/vigil"
+  fi
+  need_setup=true
+fi
+
 export PATH="$SCRIPT_DIR/.venv/bin:$PATH"
 export PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
 # A headless process can block on macOS Keychain authorization. VIGIL's
