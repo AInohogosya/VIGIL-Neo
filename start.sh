@@ -76,9 +76,9 @@ export PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
 # encrypted local vault is owner-readable only and avoids that startup block.
 export PYTHON_KEYRING_BACKEND="keyring.backends.null.Keyring"
 
-if ! "$PY" -c "from pathlib import Path; import vigil; assert Path(vigil.__file__).resolve().is_relative_to(Path.cwd())" 2>/dev/null; then
+if [[ ! -x "$VIGIL" ]] || ! "$PY" -c "from pathlib import Path; import vigil; assert Path(vigil.__file__).resolve().is_relative_to(Path.cwd())" 2>/dev/null; then
   echo -e "${CYAN}Installing VIGIL into the virtual environment...${NC}"
-  "$PY" -m pip install -e ".[tests]" -q 2>&1 | tail -5 || true
+  "$PY" -m pip install -e ".[tests]" -q 2>&1 | tail -5
   need_setup=true
 fi
 
