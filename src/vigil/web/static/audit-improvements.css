@@ -105,7 +105,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .settings-shell { max-width: 1440px; }
 .settings-hero { border-bottom: 1px solid var(--border); padding-bottom: 20px; }
 .settings-health { min-height: 36px; padding-inline: 12px; }
-.settings-steps { position: sticky; top: 68px; z-index: 5; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; box-shadow: 0 8px 20px color-mix(in srgb, var(--bg) 86%, transparent); }
+.settings-steps { position: static; z-index: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 10px 14px; }
 .audit-settings-modebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 16px; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--audit-surface); }
 .audit-settings-modebar p { flex: 1 1 250px; margin: 0 8px 0 2px; color: var(--text-dim); font-size: 12px; }
 .audit-settings-modebar button { min-height: 34px; }
