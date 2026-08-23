@@ -571,7 +571,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
   def _send_background(self) -> None:
     """Serve the dashboard wallpaper from the project root (CWD) when present,
     falling back to the bundled copy in ``static/``."""
-    root_file = Path.cwd() / "Tokyonightview-skyview01.webp"
+    root_file = Path.cwd() / "assets" / "branding" / "Tokyonightview-skyview01.webp"
     if root_file.is_file():
       return self._send_file(root_file)
     return self._send_static("Tokyonightview-skyview01.webp")

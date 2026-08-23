@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-ASSETS="$ROOT/video_assets"
-OUTPUT="$ROOT/VIGIL_Alpha_Developer_Call_1080p.mp4"
+ASSETS="$ROOT/assets/video-production"
+OUTPUT="$ROOT/assets/media/VIGIL_Alpha_Developer_Call_1080p.mp4"
 FONT="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
 
 ffmpeg -y \

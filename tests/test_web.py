@@ -479,7 +479,7 @@ class TestDashboardServer:
         r = httpx.get(url + "Tokyonightview-skyview01.webp")
         assert r.status_code == 200
         assert r.headers["content-type"] == "image/webp"
-        root_file = Path.cwd() / "Tokyonightview-skyview01.webp"
+        root_file = Path.cwd() / "assets" / "branding" / "Tokyonightview-skyview01.webp"
         if root_file.is_file():
             assert r.content == root_file.read_bytes()
 
