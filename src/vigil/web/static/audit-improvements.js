@@ -100,7 +100,7 @@
     }
     if (ja()) {
       const eyebrow = document.querySelector(".settings-hero .eyebrow");
-      if (eyebrow) eyebrow.textContent = "VIGIL / 設定センター";
+      if (eyebrow) eyebrow.textContent = `${window.VIGILBrand?.name || "VIGIL"} / 設定センター`;
       const card = document.querySelector(".shortcut-card");
       if (card && !$("auditShortcutHint")) { const hint = el("p", "audit-data-note", "macOSでは Command キーの組み合わせと競合することがあります。各ショートカットは変更できます。"); hint.id = "auditShortcutHint"; card.prepend(hint); }
     }

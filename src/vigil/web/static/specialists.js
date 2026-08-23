@@ -169,9 +169,10 @@
   }
 
   function render(host, catalog) {
+    const brand = (window.VIGILBrand && window.VIGILBrand.name) || "VIGIL";
     host.innerHTML = `
       <section id="specialistsConsole" class="specialists-console">
-        <header class="specialists-header"><div><p class="eyebrow">VIGIL / SPECIALIST WORKSPACE</p><h1>Specialist workspace</h1><p>Choose a focused workflow and prepare a reviewable draft. VIGIL never sends, changes, or executes external work from this workspace.</p></div><span id="specialistEnabled" class="specialist-enabled">Checking availability…</span></header>
+        <header class="specialists-header"><div><p class="eyebrow">${escape(brand)} / SPECIALIST WORKSPACE</p><h1>Specialist workspace</h1><p>Choose a focused workflow and prepare a reviewable draft. ${escape(brand)} never sends, changes, or executes external work from this workspace.</p></div><span id="specialistEnabled" class="specialist-enabled">Checking availability…</span></header>
         <section class="specialist-catalog" aria-label="Available workflows">${renderCatalogCards(catalog)}</section>
         <div class="specialists-grid">
           <section class="specialist-panel specialist-runner"><h2>Start a workflow</h2><p id="specialistBoundary" class="specialist-boundary"></p>

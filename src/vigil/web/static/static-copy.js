@@ -1,10 +1,11 @@
 (() => {
+  const brand = () => (window.VIGILBrand && window.VIGILBrand.name) || "VIGIL";
   const copy = {
     ja: {
       '.stage-context-kicker': '\u30e9\u30a4\u30d6\u30b3\u30f3\u30c6\u30ad\u30b9\u30c8',
       '.stage-context-signal': '\u30aa\u30f3\u30e9\u30a4\u30f3',
       '.stage-context-caption': '\u73fe\u5728\u306e\u30eb\u30fc\u30d7',
-      '.settings-hero .eyebrow': 'VIGIL / \u30b3\u30f3\u30c8\u30ed\u30fc\u30eb\u30bb\u30f3\u30bf\u30fc',
+      '.settings-hero .eyebrow': `${brand()} / \u30b3\u30f3\u30c8\u30ed\u30fc\u30eb\u30bb\u30f3\u30bf\u30fc`,
       '#model-mode-title': '\u30e2\u30c7\u30eb\u30eb\u30fc\u30c6\u30a3\u30f3\u30b0',
       '#modelModeTitle': '\u5358\u4e00\u30e2\u30c7\u30eb',
       '#modelModeDescription': '\u9078\u629e\u3057\u305f1\u3064\u306e\u30e2\u30c7\u30eb\u3092\u3059\u3079\u3066\u306e\u51e6\u7406\u3067\u4f7f\u7528\u3057\u307e\u3059\u3002',
@@ -21,7 +22,7 @@
       '.stage-context-kicker': '\u5b9e\u65f6\u4e0a\u4e0b\u6587',
       '.stage-context-signal': '\u5728\u7ebf',
       '.stage-context-caption': '\u5f53\u524d\u5faa\u73af',
-      '.settings-hero .eyebrow': 'VIGIL / \u63a7\u5236\u4e2d\u5fc3',
+      '.settings-hero .eyebrow': `${brand()} / \u63a7\u5236\u4e2d\u5fc3`,
       '#model-mode-title': '\u6a21\u578b\u8def\u7531',
       '#modelModeTitle': '\u5355\u4e00\u6a21\u578b',
       '#modelModeDescription': '\u6240\u6709\u64cd\u4f5c\u90fd\u4f7f\u7528\u6240\u9009\u7684\u4e00\u4e2a\u6a21\u578b\u3002',

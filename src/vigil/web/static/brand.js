@@ -80,7 +80,9 @@
 
   let observer = null;
   let pending = null;
+  let applying = false;
   const schedule = () => {
+    if (applying) return;
     if (pending) return;
     pending = window.setTimeout(() => {
       pending = null;
@@ -89,18 +91,13 @@
   };
 
   function applyAll() {
-    if (observer) observer.disconnect();
+    applying = true;
     try {
       applyBrandProperty();
       applyTitle();
       walk(document.body);
     } finally {
-      if (observer) observer.observe(document.documentElement, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-        attributeFilter: BRAND_ATTRS,
-      });
+      applying = false;
     }
   }
 
