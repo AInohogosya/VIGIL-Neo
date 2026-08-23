@@ -11,7 +11,7 @@ import pytest
 from vigil.common.loom import Creed, Loom
 from vigil.common.memorydb import MemoryStore
 from vigil.common.schema import Thought, Urge
-from vigil.core.bazaar import Bazaar
+from vigil.core.bazaar import Bazaar, Focus
 from vigil.core.core import VigilCore
 from vigil.core.cortex import Cortex
 from vigil.core.metronome import Metronome, Tick
@@ -41,6 +41,7 @@ def _core(
     llm_cortex: Cortex | None = None,
     sleep_runner: SleepPipeline | None = None,
     max_acts_per_thought: int = 0,
+    **kwargs,
 ):
     memory = MemoryStore(demesne / "memory" / "memory.db")
     sensorium = Sensorium()
@@ -61,7 +62,36 @@ def _core(
         executor=executor,
         sleep_runner=sleep_runner,
         max_acts_per_thought=max_acts_per_thought,
+        **kwargs,
     )
+
+
+def _speak_cortex(*, speaks: bool = True):
+    async def llm(prompt: str, _purpose: str) -> str:
+        assert "IDLE OPPORTUNITY" in prompt
+        if not speaks:
+            return json.dumps(
+                {
+                    "thought": "now is not the right moment to interrupt",
+                    "reasoning": "freedom includes choosing silence",
+                    "acts": [],
+                }
+            )
+        return json.dumps(
+            {
+                "thought": "the user has been quiet, so I will check in",
+                "reasoning": "a low-pressure, useful follow-up",
+                "acts": [
+                    {
+                        "type": "speak",
+                        "reason": "continue the conversation naturally",
+                        "params": {"text": "まだ大丈夫？", "context_key": ""},
+                    }
+                ],
+            }
+        )
+
+    return Cortex(llm=llm)
 
 
 class TestSensorium:
@@ -718,7 +748,64 @@ class TestContextPersistence:
         titles = [f.title for f in restarted.candidates]
         assert "finish the persistence section" in titles
         assert "telegram:user:restart_test" in list(restarted._context_keys)
-        asyncio.run(restarted.stop())
+
+    async def test_idle_chat_offers_free_choice_when_idle(self, demesne):
+        core = _core(
+            demesne,
+            llm_cortex=_speak_cortex(),
+            idle_chat_enabled=True,
+        )
+        await core.start()
+        await core.handle_tick(Tick("tick_idle", core.clock.iso(), 0.5, 60.0, 0))
+        task = core._thought_task
+        assert task is not None
+        await task
+        await core.stop()
+
+        entries = list(core.loom.window(50))
+        assert any(entry.get("kind") == "event" and entry.get("content") == "idle conversation opportunity offered" for entry in entries)
+        speak_entries = [entry for entry in entries if entry.get("act_type") == "speak" and entry.get("ok")]
+        assert speak_entries
+        assert any(entry.get("speak_text") == "まだ大丈夫？" for entry in speak_entries)
+
+    async def test_idle_chat_can_freely_choose_silence(self, demesne):
+        core = _core(
+            demesne,
+            llm_cortex=_speak_cortex(speaks=False),
+            idle_chat_enabled=True,
+        )
+        await core.start()
+        await core.handle_tick(Tick("tick_silent", core.clock.iso(), 0.5, 60.0, 0))
+        task = core._thought_task
+        assert task is not None
+        await task
+        await core.stop()
+
+        entries = list(core.loom.window(50))
+        assert any(entry.get("kind") == "thought" and entry.get("content") == "now is not the right moment to interrupt" for entry in entries)
+        assert not any(entry.get("act_type") == "speak" for entry in entries)
+
+    async def test_idle_chat_waits_for_busy_user_queue(self, demesne):
+        core = _core(demesne, idle_chat_enabled=True)
+        await core.start()
+
+        event = core.sensorium.normalize(
+            source="web", channel="web", context_key="web:local:user",
+            salience=0.6, payload={"text": "hello"},
+        )
+        core.sensorium.emit(event)
+        await core.handle_tick(Tick("tick_user", core.clock.iso(), 0.5, 1.0, 1))
+        task = core._thought_task
+        assert task is not None
+        await task
+        assert not any(f.source == "idle_chat" for f in core.candidates)
+
+        core.bazaar.interrupt(
+            Focus(focus_id="user_pending", title="pending user message", source="user")
+        )
+        await core.handle_tick(Tick("tick_busy", core.clock.iso(), 0.5, 60.0, 0))
+        assert not any(f.source == "idle_chat" for f in core.candidates)
+        await core.stop()
 
     def test_restart_restores_obsession(self, demesne):
         core = _core(demesne)

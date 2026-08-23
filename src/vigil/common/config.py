@@ -15,8 +15,9 @@ from typing import Any
 
 import yaml
 
+from vigil.common.contextkey import parse as parse_context_key
 from vigil.common.demesne import atomic_write_text
-from vigil.common.errors import ConfigRefusedError
+from vigil.common.errors import ConfigRefusedError, ContextKeyError
 from vigil.common.schema import ACT_TYPES, PERMITTED_MODES
 
 CONFIG_VERSION = "1.0"
@@ -59,6 +60,8 @@ DEFAULTS: dict[str, Any] = {
         "max_model_rounds_per_activation": 4,
         "max_activation_seconds": 300,
         "idle_poll_seconds": 30,
+        "idle_chat_enabled": False,
+        "idle_chat_context_key": "cli:local:session_default",
         "require_explicit_autonomy_grant": True,
         "coding": {
             "enabled": False,
@@ -235,6 +238,17 @@ def _validate_agency(agency: Any) -> None:
             raise ConfigRefusedError(f"agency.{key} must be an integer") from exc
         if value < minimum:
             raise ConfigRefusedError(f"agency.{key} must be at least {minimum}")
+    if not isinstance(agency.get("idle_chat_enabled", False), bool):
+        raise ConfigRefusedError("agency.idle_chat_enabled must be a boolean")
+    context_key = str(
+        agency.get("idle_chat_context_key", DEFAULTS["agency"]["idle_chat_context_key"])
+    ).strip()
+    if not context_key:
+        raise ConfigRefusedError("agency.idle_chat_context_key must not be empty")
+    try:
+        parse_context_key(context_key)
+    except ContextKeyError as exc:
+        raise ConfigRefusedError(f"agency.idle_chat_context_key is invalid: {exc}") from exc
     if not isinstance(agency.get("require_explicit_autonomy_grant", True), bool):
         raise ConfigRefusedError("agency.require_explicit_autonomy_grant must be a boolean")
     coding = agency.get("coding", {})

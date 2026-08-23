@@ -39,7 +39,7 @@ from vigil.core.cortex import Cortex
 from vigil.core.metronome import Metronome, Tick
 from vigil.core.vitals import Vitals
 from vigil.executor.executor import Executor
-from vigil.sensorium.sensorium import Sensorium
+from vigil.sensorium.sensorium import USER_EVENT_SOURCES, Sensorium
 
 log = get_logger("core")
 
@@ -145,6 +145,8 @@ class VigilCore:
         deliberation_store: Any | None = None,
         initiative_engine: Any | None = None,
         executive_controller: Any | None = None,
+        idle_chat_enabled: bool = False,
+        idle_chat_context_key: str = DEFAULT_CONTEXT,
         max_acts_per_thought: int = 0,
     ) -> None:
         self.demesne_root = Path(demesne_root)
@@ -172,6 +174,8 @@ class VigilCore:
         # GoalOrchestrator, PolicyEngine, or Executor.
         self.initiative_engine = initiative_engine
         self.executive_controller = executive_controller
+        self.idle_chat_enabled = idle_chat_enabled
+        self.idle_chat_context_key = idle_chat_context_key
         # 0 means unlimited: work ends when the task ends, not when an act
         # counter trips. A positive value is an explicit operator cap.
         self.max_acts_per_thought = max(0, int(max_acts_per_thought))
@@ -450,6 +454,28 @@ class VigilCore:
         for event in events:
             await self._consume_event(event)
 
+        no_user_events = not any(event.source in USER_EVENT_SOURCES for event in events)
+        if no_user_events and self.idle_chat_enabled and self._idle_now():
+            focus = Focus(
+                focus_id=new_id("idle_chat"),
+                title="暇なときに話しかけてもよい機会",
+                salience=0.35,
+                drive_alignment=0.45,
+                urgency=0.15,
+                cost=0.25,
+                source="idle_chat",
+                payload={
+                    "context_key": self.idle_chat_context_key,
+                    "kind": "idle_chat",
+                },
+            )
+            self.candidates.append(focus)
+            self.loom.append(
+                "event", "idle conversation opportunity offered", context_key=self.idle_chat_context_key,
+            )
+            if self.idle_chat_context_key not in self._context_keys:
+                self._context_keys.appendleft(self.idle_chat_context_key)
+
         if self.initiative_engine is not None:
             self.initiative_engine.run_once()
             if self.executive_controller is not None:
@@ -649,6 +675,11 @@ class VigilCore:
                 "reply_key": event.event_id,
             },
         )
+
+    def _idle_now(self) -> bool:
+        if self.bazaar.user_interrupt or self.state.obsession_focus:
+            return False
+        return not (self.sensorium.pending_count() > 0 or self._thought_busy())
 
     def _enter_obsession(self, focus: Focus) -> None:
         self.bazaar.set_obsession(focus)
@@ -1131,6 +1162,11 @@ class VigilCore:
                 "delegate_specialist: params {domain: string required, task_type: string required, input: object required, evidence: array required}; bounded analysis only.",
             ],
             "style_guidance": f"prose tuned to mood ({self.vitals.mood}); reports are terse and precise",
+            "idle_guidance": (
+                "This is a bounded idle-conversation opportunity because VIGIL is currently free. "
+                "Speak only if you genuinely have something useful, curious, or caring to say; otherwise propose no act."
+                if payload.get("kind") == "idle_chat" else ""
+            ),
             "tool_result": tool_result,
             "continuation": continuation,
             "attachments": attachments,

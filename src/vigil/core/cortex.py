@@ -57,6 +57,7 @@ class Cortex:
         grudges: list[dict[str, Any]],
         act_schemas: list[str],
         style_guidance: str,
+        idle_guidance: str = "",
         tool_result: dict[str, Any] | None = None,
         continuation: bool = False,
         attachments: list[dict[str, Any]] | None = None,
@@ -92,6 +93,18 @@ class Cortex:
             "=== STYLE ===",
             style_guidance,
             "",
+        ]
+        if idle_guidance:
+            parts.extend([
+                "=== IDLE OPPORTUNITY ===",
+                idle_guidance,
+                "This focus is not an inbound user request and carries no fixed schedule. "
+                "You are free to send a message now, but only if you genuinely choose to. "
+                "Do not invent a task or force a message. "
+                "If you speak, include exactly one useful, low-pressure \"speak\" act with the focus's context_key.",
+                "",
+            ])
+        parts.extend([
             "=== RESPONSE PROTOCOL ===",
             "When the focus originates from a user intervention "
             "(source in cui/telegram/discord/whatsapp/wechat/web/cli), "
@@ -103,7 +116,7 @@ class Cortex:
             '"acts": [{"type": string, "reason": string, "params": object}]}. '
             "Every act MUST carry an explicit reason. A shell act is invalid unless params.command is a non-empty string. An edit act is invalid unless params.path and params.patch are present. For code creation, emit as many edit acts as the task requires: each edit act must carry the complete patch of exactly one concrete file. Never claim a file was created unless an edit or shell act carrying its actual parameters is included.",
             "Tool protocol: emit a tool act first, then consume its result in a later act. Canonical result fields are stdout, stderr, output, exit_code, ok, and error. In a speak act, use {{tool_output}} or {{shell_output}} in params.text; VIGIL expands these markers before delivery. Never emit unresolved placeholders or invent a tool result.",
-        ]
+        ])
         if continuation and tool_result is not None:
             parts.extend([
                 "",

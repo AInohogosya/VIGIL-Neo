@@ -44,6 +44,8 @@ USER_CHANNELS = frozenset(
     {"cli", "cui", "web", "telegram", "discord", "whatsapp", "wechat"}
 )
 
+USER_EVENT_SOURCES = USER_CHANNELS
+
 OnUserEvent = Callable[[SensorEvent], Awaitable[None]] | None
 
 

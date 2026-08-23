@@ -16,6 +16,8 @@ agency:
   max_model_rounds_per_activation: 4
   max_activation_seconds: 300
   idle_poll_seconds: 30
+  idle_chat_enabled: false
+  idle_chat_context_key: cli:local:session_default
   require_explicit_autonomy_grant: true
   coding:
     enabled: false
@@ -53,6 +55,12 @@ Engagement の状態は `proposed → accepted → planning → active → waiti
 Initiative Engine はモデル呼び出しを行いません。期限到来、ユーザー返信、承認解決、ジョブ終了、明示的な証拠追加、承認済みファイル範囲の変更などを Proposal に変換します。Proposal は優先度・緊急度・新証拠・ブロック解除価値を加点し、コスト・リスク・未解決性を減点して既存の注意選択に加わります。
 
 `vigil autonomy pause` は新しい自律起動とプロアクティブ通信を即時に抑止します。すでに実行中の外部効果が失敗したと仮定したり、再送したりしません。
+
+## アイドル会話
+
+`agency.idle_chat_enabled = true` にすると、保留中の利用者入力・実行中思考・執着がなく VIGIL が暇な tick で「話しかけてもよい機会」を低優先度の Focus として Bazaar に渡します。固定タイマーは設けません。これは強制応答ではなく、Cortex が今送る意味があると自由に判断したときだけ既存の `speak` act を選べる有界な機会です。
+
+既定は無効です。ユーザーの新しい入力、保留中の割込み、実行中思考、執着状態がある間は機会を渡しません。送信先は既存チャネル経路のまま `idle_chat_context_key` で指定します。
 
 ## コーディング能力
 
