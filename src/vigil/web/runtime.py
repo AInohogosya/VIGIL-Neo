@@ -47,7 +47,11 @@ from vigil.common.config import (
     validate_governance,
 )
 from vigil.common.log import get_logger
-from vigil.providers.registry import supports_completion, supports_vision
+from vigil.providers.registry import (
+    supports_completion,
+    supports_vision_live,
+    supports_vision_sync,
+)
 from vigil.web.chat_history import WebChatHistory
 from vigil.web.hub import ActivityHub
 
@@ -1866,11 +1870,7 @@ class WebRuntime:
             ):
                 warnings.append(f"no {provider} API key — use the Settings tab")
         snapshot = self._hub.snapshot()
-        vision = False
-        try:
-            vision = supports_vision(provider, model)
-        except Exception:  # noqa: BLE001 - the status bar must never crash
-            vision = False
+        vision = self._vision_status()
         return {
             "phase": snapshot["phase"],
             "busy": bool(snapshot["active_llms"]) or self._busy,
@@ -1887,6 +1887,18 @@ class WebRuntime:
             "demesne": str(self._cfg.demesne_root),
             "warnings": warnings,
         }
+
+    def _vision_status(self) -> bool:
+        """Report the current cortex model's image-input support."""
+        try:
+            registry = self._registry()
+            provider, model = registry.purpose_model("cortex")
+            return asyncio.run_coroutine_threadsafe(
+                supports_vision_live(provider, model, registry._client),
+                self._loop,
+            ).result(timeout=7.0)
+        except Exception:  # noqa: BLE001 - the status bar must never crash
+            return False
 
     def _vitals_snapshot(self) -> dict[str, Any]:
         core = self._core
@@ -2304,10 +2316,15 @@ class WebRuntime:
 
         def _with_capabilities(model: dict[str, Any]) -> dict[str, Any]:
             model_id = str(model.get("model") or model.get("id") or "")
+            capabilities = model.get("capabilities")
+            if isinstance(capabilities, dict) and "vision" in capabilities:
+                vision = bool(capabilities["vision"])
+            else:
+                vision = supports_vision_sync(provider, model_id)
             return {
                 **model,
                 "capabilities": {
-                    "vision": supports_vision(provider, model_id),
+                    "vision": vision,
                 },
             }
 

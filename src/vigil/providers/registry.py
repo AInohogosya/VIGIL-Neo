@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import random
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -82,6 +83,10 @@ VISION_MODEL_PATTERNS: tuple[str, ...] = (
     "bakllava", "qwen2-vl", "qwen2.5-vl", "qwen3-vl", "gemma3",
     "vision", "-vl", "vl-", "multimodal",
 )
+
+VISION_MODEL_CAPABILITY_CACHE_TTL_SECONDS = 300.0
+_vision_capability_cache: dict[str, tuple[bool, float]] = {}
+
 # Tokens that mark models that can never answer with images even when a
 # pattern above accidentally matches (e.g. "clip-vision embeddings").
 NON_VISION_MODEL_TOKENS: tuple[str, ...] = (
@@ -115,6 +120,77 @@ def supports_vision(provider: str, model_id: str) -> bool:
     if provider == "mistral":
         return "pixtral" in lowered
     return any(pattern in lowered for pattern in VISION_MODEL_PATTERNS)
+
+
+async def supports_vision_live(provider: str, model_id: str, client: Any | None = None) -> bool:
+    """Whether a model can accept image input, including catalog metadata.
+
+    Static rules stay conservative. Providers that publish model capabilities
+    (OpenRouter and Ollama today) are consulted for otherwise unknown models,
+    so a newly named multimodal model is not mistaken for text-only.
+    """
+    if supports_vision(provider, model_id):
+        return True
+    provider = normalize_provider(provider)
+    if provider not in ("openrouter", "ollama") or not (model_id or "").strip():
+        return False
+
+    key = f"{provider}:{model_id}"
+    now = time.monotonic()
+    cached = _vision_capability_cache.get(key)
+    if cached and now - cached[1] < VISION_MODEL_CAPABILITY_CACHE_TTL_SECONDS:
+        return cached[0]
+
+    if client is None:
+        client = httpx.AsyncClient(timeout=5.0)
+        close_client = True
+    else:
+        close_client = False
+    try:
+        if provider == "openrouter":
+            response = await client.get("https://openrouter.ai/api/v1/models", timeout=5.0)
+            response.raise_for_status()
+            entries = {
+                str(item.get("id") or ""): item
+                for item in response.json().get("data", [])
+                if isinstance(item, dict)
+            }
+            architecture = entries.get(model_id, {}).get("architecture") or {}
+            input_modalities = architecture.get("input_modalities")
+            vision = "image" in {str(value).lower() for value in (input_modalities or [])}
+        else:
+            base = ENDPOINTS["ollama"]
+            response = await client.post(
+                f"{base}/api/show",
+                json={"model": model_id},
+                timeout=5.0,
+            )
+            if response.status_code == 404:
+                vision = False
+            else:
+                response.raise_for_status()
+                capabilities = response.json().get("capabilities") or []
+                vision = any(str(value).lower() == "vision" for value in capabilities)
+    except Exception as exc:  # noqa: BLE001 - capability probing must never block chat
+        log.debug("could not inspect %s capabilities (%s)", key, type(exc).__name__)
+        _vision_capability_cache[key] = (False, now)
+        return False
+    finally:
+        if close_client:
+            await client.aclose()
+    _vision_capability_cache[key] = (vision, time.monotonic())
+    return vision
+
+
+def supports_vision_sync(provider: str, model_id: str) -> bool:
+    """Synchronous fallback for catalogs without provider-provided metadata."""
+    try:
+        return asyncio.run(asyncio.wait_for(
+            supports_vision_live(provider, model_id),
+            timeout=7.0,
+        ))
+    except Exception:
+        return False
 
 
 def _transient_failure(exc: Exception) -> bool:
@@ -223,6 +299,32 @@ def _normalize_images(images: list[dict[str, str]] | list[str] | None) -> list[d
 
 
 # Static context-window knowledge for common models (read-only metadata).
+
+
+def _catalog_vision(model: Any) -> bool | None:
+    """Extract image-input support from an OpenAI-compatible catalog entry."""
+    if not isinstance(model, dict):
+        return None
+    architecture = model.get("architecture") or {}
+    if isinstance(architecture, dict):
+        modalities = architecture.get("input_modalities")
+        if modalities is None:
+            modality = architecture.get("modality")
+            if isinstance(modality, str):
+                modalities = [part for part in modality.split("->", 1)[0].split("+")]
+        if modalities is not None:
+            return "image" in {str(value).lower() for value in modalities}
+    return None
+
+
+def _ollama_vision(details: Any) -> bool | None:
+    """Read Ollama's model-family hint without guessing unknown families."""
+    family = str((details or {}).get("family") or "").lower()
+    if not family:
+        return None
+    return any(pattern in family for pattern in ("clip", "vision", "llava"))
+
+
 MODEL_META: dict[str, dict[str, Any]] = {
     "gpt-4o": {"context_window": 128_000, "tier": "high", "family": "openai"},
     "gpt-4o-mini": {"context_window": 128_000, "tier": "low", "family": "openai"},
@@ -245,6 +347,7 @@ class ProviderModel:
     context_window: int | None = None
     tier: str = "unknown"
     live_latency_ms: float | None = None
+    vision: bool | None = None
 
     def key(self) -> str:
         return f"{self.provider}:{self.model_id}"
@@ -256,6 +359,7 @@ class ProviderModel:
             "context_window": self.context_window,
             "tier": self.tier,
             "latency_ms": self.live_latency_ms,
+            **({} if self.vision is None else {"capabilities": {"vision": self.vision}}),
         }
 
 
@@ -392,7 +496,12 @@ class ProviderRegistry:
 
             resp = await _call_with_retry(_tags, what=f"ollama model list ({base})")
             models = [
-                ProviderModel(provider=provider, model_id=m.get("name", ""), tier="local")
+                ProviderModel(
+                    provider=provider,
+                    model_id=m.get("name", ""),
+                    tier="local",
+                    vision=_ollama_vision(m.get("details") or {}),
+                )
                 for m in resp.json().get("models", [])
             ]
         elif provider in ("openai", "mistral", "nim", "openrouter"):
@@ -406,7 +515,10 @@ class ProviderRegistry:
             resp = await _call_with_retry(_openai_models, what=f"{provider} model list ({base})")
             models = [
                 ProviderModel(
-                    provider=provider, model_id=m.get("id", ""), tier=_tier(m.get("id", ""))
+                    provider=provider,
+                    model_id=m.get("id", ""),
+                    tier=_tier(m.get("id", "")),
+                    vision=_catalog_vision(m),
                 )
                 for m in resp.json().get("data", [])
             ]
@@ -472,7 +584,7 @@ class ProviderRegistry:
         provider, model = self.purpose_model(purpose)
         client, base = self.resolve(purpose)
         image_parts = _normalize_images(images)
-        if image_parts and not supports_vision(provider, model):
+        if image_parts and not await supports_vision_live(provider, model, self._client):
             raise ProviderError(
                 f"model {provider}:{model} does not support image input; "
                 "attach images from a vision-capable model binding"

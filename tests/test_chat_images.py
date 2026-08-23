@@ -20,7 +20,11 @@ from vigil.common.attachments import (
 from vigil.common.errors import ProviderError
 from vigil.common.schema import Thought
 from vigil.core.cortex import Cortex
-from vigil.providers.registry import ProviderRegistry, supports_vision
+from vigil.providers.registry import (
+    ProviderModel,
+    ProviderRegistry,
+    supports_vision,
+)
 from vigil.web.chat_history import WebChatHistory
 
 # 1x1 transparent PNG
@@ -63,6 +67,44 @@ class TestSupportsVision:
 
     def test_non_execution_provider_is_never_vision(self):
         assert not supports_vision("google", "gemini-2.0-flash")
+
+
+class TestLiveVisionCapability:
+    def test_openrouter_catalog_metadata_enables_unknown_model(self, demesne):
+        class CatalogClient:
+            async def post(self, url, **kwargs):
+                class Resp:
+                    def raise_for_status(self): pass
+                    def json(self):
+                        return {"choices": [{"message": {"content": "ok"}}]}
+                return Resp()
+
+            async def get(self, url, **kwargs):
+                assert url == "https://openrouter.ai/api/v1/models"
+
+                class Resp:
+                    def raise_for_status(self): pass
+                    def json(self):
+                        return {"data": [{"id": "stealth/ox-alpha", "architecture": {
+                            "input_modalities": ["text", "image"],
+                        }}]}
+                return Resp()
+
+        registry = _registry(demesne, "openrouter", "stealth/ox-alpha", CatalogClient())
+        assert asyncio.run(registry.complete("cortex", "look", images=[PNG_DATA_URL]))
+
+    @pytest.mark.parametrize("modality,expected", [
+        ("text+image->text", True),
+        ("text->text", False),
+    ])
+    def test_legacy_modality_string(self, modality, expected):
+        from vigil.providers.registry import _catalog_vision
+
+        assert _catalog_vision({"architecture": {"modality": modality}}) is expected
+
+    def test_provider_model_prefers_catalog_capability(self):
+        model = ProviderModel(provider="openrouter", model_id="future/model", vision=True)
+        assert model.to_dict()["capabilities"]["vision"] is True
 
 
 # ------------------------------------------------------------ normalization
