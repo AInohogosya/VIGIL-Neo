@@ -587,16 +587,24 @@ class Executor:
             return {"error": f"Threshold refused: {exc}", "exit_code": 1}
 
     async def _do_git(self, params: dict) -> dict:
-        op = str(params.get("op") or params.get("command") or "").strip().split()[0]
-        if op not in GIT_ALLOWED:
-            raise ValueError(f"git op {op!r} is not on the allowed list")
-        args = str(params.get("op") or params.get("command") or "").split()
-        result = subprocess.run(
-            ["git", "-C", str(self.repo), *args],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
+        raw = params.get("op") or params.get("args") or params.get("command")
+        if isinstance(raw, list):
+            args = [str(item) for item in raw]
+        elif isinstance(raw, str):
+            args = raw.split()
+        else:
+            args = []
+        if not args or args[0] not in GIT_ALLOWED:
+            raise ValueError(f"git op {args[0] if args else ''!r} is not on the allowed list")
+        try:
+            result = subprocess.run(
+                ["git", "-C", str(self.repo), *args],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        except subprocess.SubprocessError as exc:
+            raise RuntimeError(redact(str(exc))[:300]) from exc
         if result.returncode not in (0, 1):
             raise RuntimeError(redact(result.stderr)[:300])
         return {

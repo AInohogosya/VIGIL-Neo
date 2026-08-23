@@ -82,6 +82,30 @@ class TestSensorium:
         assert s.emit(e2) is False
         assert s.pending_count() == 1
 
+    async def test_user_event_handlers_are_tracked_and_drained(self):
+        started = asyncio.Event()
+        release = asyncio.Event()
+
+        async def on_user_event(_event):
+            started.set()
+            await release.wait()
+
+        sensorium = Sensorium(on_user_event=on_user_event)
+        event = sensorium.normalize(
+            source="cli",
+            channel="cli",
+            context_key="cli:local:session_default",
+            dedup_key="tracked-handler",
+        )
+        assert sensorium.emit(event) is True
+        await started.wait()
+        drain = asyncio.create_task(sensorium.wait_for_background_tasks())
+        await asyncio.sleep(0)
+        assert not drain.done()
+        release.set()
+        await asyncio.wait_for(drain, timeout=1)
+        assert all(task.done() for task in list(sensorium._background_tasks))
+
     def test_payload_redacted_on_normalize(self):
         from vigil.common.redact import redactor
 

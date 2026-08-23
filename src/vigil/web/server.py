@@ -15,6 +15,7 @@ attribute and ``window.__VIGIL_LANG__`` are set without client routing.
 
 from __future__ import annotations
 
+import concurrent.futures
 import hmac
 import json
 import os
@@ -33,8 +34,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 import yaml
 
 from vigil.common.attachments import (
-    WEB_UPLOADS_DIR,
-    attachment_media_type,
+  WEB_UPLOADS_DIR,
+  attachment_media_type,
 )
 from vigil.common.errors import ConfigRefusedError
 from vigil.common.log import get_logger
@@ -449,6 +450,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.server.runtime.hub.emit({"type": "state.sync"})
         return self._json({"resolved": True})
       return self._json({"error": f"no such endpoint {path}"}, status=404)
+    except (BrokenPipeError, ConnectionResetError):
+      return
     except Exception:  # noqa: BLE001 - never disclose implementation details
       log.exception("web POST %s failed", path)
       return self._json({"error": "internal server error"}, status=500)
@@ -685,10 +688,17 @@ class DashboardHandler(BaseHTTPRequestHandler):
       return
     future = asyncio.run_coroutine_threadsafe(coro, loop)
     try:
-      future.result(timeout=30.0)
+      try:
+        future.result(timeout=30.0)
+      except concurrent.futures.TimeoutError:
+        future.cancel()
+        self._json({"error": "webhook processing timed out"}, status=504)
+        return
     except Exception:
       log.exception("webhook handler failed")
       self._json({"error": "webhook processing failed"}, status=500)
+    finally:
+      coro.close()
 
   # --- webhook handlers -------------------------------------------------------
   def _webhook_whatsapp_verify(self) -> None:

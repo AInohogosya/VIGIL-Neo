@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,18 @@ class TestSandbox:
         sb = Sandbox(demesne)
         with pytest.raises(SandboxError):
             sb.validate("ls", Path("/etc"))
+
+    @pytest.mark.timeout(5)
+    def test_timeout_kills_descendants(self, demesne):
+        pytest.importorskip("signal")
+        sb = Sandbox(demesne, timeout=0.2)
+        sb.allow_chaining = True
+        code, _out, err, _duration = run(
+            sb.run("(sleep 30 & wait $!); echo survivor", None)
+        )
+        assert code == 124
+        assert "timed out after 0.2s" in err
+        assert subprocess.run(["pgrep", "-f", r"sleep 30"], capture_output=True).returncode != 0
 
 
 class TestExecutorGating:
@@ -352,3 +365,16 @@ class TestAutonomyActionPolicy:
         receipt = run(ex.execute(act, autonomous=True))
         assert not receipt.ok
         assert "ConsentRequiredError" in receipt.error
+
+    def test_git_accepts_args_and_rejects_empty_payload(self, demesne, memory):
+        ex = Executor(workspace=demesne, memory=memory, gate=GodGate())
+        subprocess.run(["git", "init", "-b", "main", str(demesne)], check=True, capture_output=True)
+        act = Act(type="git", reason="inspect repository", params={"args": ["status"]})
+        receipt = run(ex.execute(act))
+        assert receipt.ok
+        assert "On branch" in receipt.stdout or "No commits yet" in receipt.stdout
+
+        empty = Act(type="git", reason="missing operation", params={})
+        failed = run(ex.execute(empty))
+        assert not failed.ok
+        assert "not on the allowed list" in failed.error

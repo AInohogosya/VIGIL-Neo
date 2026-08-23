@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import weakref
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -65,6 +66,7 @@ class Sensorium:
         self._subscribers: set[asyncio.Queue[SensorEvent]] = set()
         self.on_user_event = on_user_event
         self._owner_loop: asyncio.AbstractEventLoop | None = None
+        self._background_tasks: weakref.WeakSet[asyncio.Task] = weakref.WeakSet()
 
     def normalize(
         self,
@@ -132,8 +134,21 @@ class Sensorium:
         gateway_inbound_total.inc()
         if self.on_user_event is not None and event.source in USER_CHANNELS:
             with contextlib.suppress(RuntimeError):
-                asyncio.create_task(self._safe_user_event(event))
+                task = asyncio.create_task(self._safe_user_event(event))
+                self._background_tasks.add(task)
+                task.add_done_callback(self._discard_task)
         return True
+
+    def _discard_task(self, task: asyncio.Task) -> None:
+        self._background_tasks.discard(task)
+        with contextlib.suppress(asyncio.CancelledError):
+            task.exception()
+
+    async def wait_for_background_tasks(self) -> None:
+        """Await in-flight user-event handlers during shutdown."""
+        tasks = [task for task in list(self._background_tasks) if not task.done()]
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def _safe_user_event(self, event: SensorEvent) -> None:
         try:

@@ -6,6 +6,7 @@ import asyncio
 import math
 import os
 import re
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -145,12 +146,17 @@ class Sandbox:
         timeout = timeout or self.timeout
         start = time.monotonic()
         proc = await asyncio.create_subprocess_exec(
-            *argv, cwd=cwd, env=self._env(env), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+            *argv,
+            cwd=cwd,
+            env=self._env(env),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
         try:
             stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except TimeoutError:
-            proc.kill()
+            self._terminate_process_group(proc)
             await proc.wait()
             duration = int((time.monotonic() - start) * 1000)
             return 124, "", f"timed out after {timeout}s", duration
@@ -174,11 +180,12 @@ class Sandbox:
             env=self._env(env),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            start_new_session=True,
         )
         try:
             stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except TimeoutError:
-            proc.kill()
+            self._terminate_process_group(proc)
             await proc.wait()
             duration = int((time.monotonic() - start) * 1000)
             return 124, "", f"timed out after {timeout}s", duration
@@ -189,6 +196,22 @@ class Sandbox:
             stderr_b.decode(errors="replace"),
             duration,
         )
+
+    @staticmethod
+    def _terminate_process_group(proc: asyncio.subprocess.Process) -> None:
+        try:
+            group_id = os.getpgid(proc.pid)
+        except ProcessLookupError:
+            group_id = None
+        try:
+            if group_id is not None:
+                os.killpg(group_id, signal.SIGKILL)
+            else:
+                proc.kill()
+        except ProcessLookupError:
+            pass
+        finally:
+            proc.kill()
 
 
 EditPatch: TypeAlias = str | dict[str, str]
