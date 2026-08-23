@@ -90,6 +90,61 @@ const UI_COPY = {
   bad_image_type: "png, jpeg, webp, or gif images only"
 };
 
+const EXTRA_COPY = {
+  en: {
+    live_context: "LIVE CONTEXT", online: "ONLINE", current_loop: "CURRENT LOOP",
+    active_roles: "ACTIVE ROLES", signal_label: "SIGNAL", nav_workflows: "WORKFLOWS",
+    model_routing_title: "MODEL ROUTING", auto_switch: "Auto switch", single_model: "Single model",
+    single_model_description: "One selected model is used everywhere.",
+    auto_model_description: "Role models switch automatically without approval prompts.",
+    role_region_help: "Choose what you are configuring", model_region_help: "Provider, model, then apply",
+    configured_bindings: "Configured bindings", provider_search: "Search providers...", search_models: "Search models...",
+    provider_results: "{shown} of {total} models", no_provider_matches: "No matching providers.", no_model_matches: "No matching models.",
+    provider_key_card_hint: "Connect only the providers you plan to use. Existing keys stay hidden.",
+    provider_vault_note: "Stored in the OS keyring or encrypted vault - never in config files.",
+    credential_safety: "Credential safety", credential_safety_body: "Keys are requested only when you save a provider. Leave an existing key blank to keep it unchanged.",
+    credential_hidden_after_save: "Not shown after saving", credential_not_copied: "Not copied to config.yaml",
+    credential_remove_disconnect: "Remove a key to disconnect", integrations_hint: "Optional channels and access controls",
+    section_notifications: "05 / NOTIFICATIONS", copy_message: "Copy message", copied: "Copied", unable_to_copy: "Unable to copy",
+    remove_image: "remove image", connecting: "connecting…",
+  },
+  zh: {
+    live_context: "实时状态", online: "在线", current_loop: "当前循环", active_roles: "活跃角色", signal_label: "信号", nav_workflows: "工作流",
+    model_routing_title: "模型路由", auto_switch: "自动切换", single_model: "单模型",
+    single_model_description: "所有角色都使用同一个已选模型。", auto_model_description: "角色模型会自动切换，无需逐次确认。",
+    role_region_help: "选择要配置的角色", model_region_help: "先选提供商和模型，再应用", configured_bindings: "已配置绑定",
+    provider_search: "搜索提供商...", search_models: "搜索模型...", provider_results: "{total} 个模型中的 {shown} 个",
+    no_provider_matches: "没有匹配的提供商。", no_model_matches: "没有匹配的模型。",
+    provider_key_card_hint: "只连接你计划使用的提供商。现有密钥保持隐藏。",
+    provider_vault_note: "保存在 OS 钥匙串或加密保管库中，绝不写入配置文件。",
+    credential_safety: "凭据安全", credential_safety_body: "只有在保存提供商时才会请求密钥。保留现有密钥为空即可维持不变。",
+    credential_hidden_after_save: "保存后不会显示", credential_not_copied: "不会复制到 config.yaml",
+    credential_remove_disconnect: "删除密钥即可断开连接", integrations_hint: "可选频道和访问控制",
+    section_notifications: "05 / 通知", copy_message: "复制消息", copied: "已复制", unable_to_copy: "无法复制",
+    remove_image: "移除图片", connecting: "连接中…",
+  },
+  ja: {
+    live_context: "ライブ状態", online: "オンライン", current_loop: "現在のループ", active_roles: "実行中の役割", signal_label: "シグナル", nav_workflows: "ワークフロー",
+    model_routing_title: "モデルルーティング", auto_switch: "自動切替", single_model: "単一モデル",
+    single_model_description: "選択した1つのモデルを全役割で使用します。", auto_model_description: "承認を求めずに役割ごとのモデルを自動切替します。",
+    role_region_help: "設定する役割を選択します", model_region_help: "プロバイダとモデルを選び、適用します", configured_bindings: "設定済みバインド",
+    provider_search: "プロバイダーを検索...", search_models: "モデルを検索...", provider_results: "{total}件中 {shown}件のモデル",
+    no_provider_matches: "一致するプロバイダーはありません。", no_model_matches: "一致するモデルはありません。",
+    provider_key_card_hint: "利用予定のプロバイダーだけ接続します。既存キーは非表示のままです。",
+    provider_vault_note: "OSキーチェーンまたは暗号化ボールトに保存され、設定ファイルには書き込まれません。",
+    credential_safety: "認証情報の安全性", credential_safety_body: "プロバイダーを保存するときだけキーを要求します。既存キーは空欄のままで維持されます。",
+    credential_hidden_after_save: "保存後は表示されません", credential_not_copied: "config.yaml にはコピーされません",
+    credential_remove_disconnect: "キーを削除すると切断されます", integrations_hint: "任意のチャンネルとアクセス制御",
+    section_notifications: "05 / 通知", copy_message: "メッセージをコピー", copied: "コピーしました", unable_to_copy: "コピーできません",
+    remove_image: "画像を削除", connecting: "接続中…",
+  },
+};
+Object.assign(UI_COPY, EXTRA_COPY.en);
+
+function localeCopy(key) {
+  return (EXTRA_COPY[state.lang] || EXTRA_COPY.en)[key] || UI_COPY[key] || key;
+}
+
 function t(k) {
   return I18N[k] || UI_COPY[k] || k;
 }
@@ -129,7 +184,22 @@ function applyI18n() {
   if (chip) chip.dataset.quiet = t("chip_quiet");
   const quickPanel = $("quickPanel");
   if (quickPanel) quickPanel.setAttribute("aria-label", t("quick_summary"));
+  const qpApprovals = $("qpApprovals");
+  if (qpApprovals && !qpApprovals.dataset.active) qpApprovals.textContent = `0 ${t("qp_pending")}`;
   applyActivityI18n();
+  document.querySelectorAll("[data-stage-i18n]").forEach((el) => { el.textContent = localeCopy(el.dataset.stageI18n); });
+  document.querySelectorAll("[data-stage-i18n-text]").forEach((el) => { el.textContent = localeCopy(el.dataset.stageI18nText); });
+  const stageSignal = $("stageContextSignalText");
+  if (stageSignal && !stageSignal.dataset.active) stageSignal.textContent = t("chip_quiet");
+  document.querySelectorAll("[data-picker-i18n]").forEach((el) => {
+    const text = localeCopy(el.dataset.pickerI18n === "provider" ? "provider_search" : "search_models");
+    el.placeholder = text;
+    el.setAttribute("aria-label", text);
+  });
+  document.querySelectorAll("[data-mode-state]").forEach((el) => { if (!el.dataset.dynamicRendered) el.textContent = localeCopy(el.dataset.modeState); });
+  document.querySelectorAll("[data-mode-state-description]").forEach((el) => { if (!el.dataset.dynamicRendered) el.textContent = localeCopy(el.dataset.modeStateDescription); });
+  const connInitial = $("connLabel");
+  if (connInitial && connInitial.dataset.connI18n === "connecting" && !connInitial.textContent.trim()) connInitial.textContent = localeCopy("connecting");
   applyStageBg();
   renderApprovalChip();
 }
@@ -772,7 +842,7 @@ function flashChannel(channel, text) {
     if (signalText) signalText.textContent = channel;
     chipQuietTimer = setTimeout(() => {
       chip.textContent = chip.dataset.quiet || t("chip_quiet");
-      if (signalText) signalText.textContent = "quiet";
+      if (signalText) signalText.textContent = t("chip_quiet");
       chip.classList.remove("on");
     }, 2400);
   }
@@ -1225,7 +1295,7 @@ function appendChat(m) {
     if (!att || !(att.attachment_id || att.local_url)) return;
     const img = document.createElement("img");
     img.className = "msg-image";
-    img.alt = att.name || "attached image";
+    img.alt = att.name || t("attach_image");
     img.loading = "lazy";
     img.src = att.local_url || attachmentUrl(att);
     div.appendChild(img);
@@ -1241,25 +1311,25 @@ function appendChat(m) {
   const copyButton = document.createElement("button");
   copyButton.className = "msg-copy";
   copyButton.type = "button";
-  copyButton.title = "Copy message";
-  copyButton.setAttribute("aria-label", "Copy message");
+  copyButton.title = localeCopy("copy_message");
+  copyButton.setAttribute("aria-label", localeCopy("copy_message"));
   const copyIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="10" height="11" rx="2"></rect><path d="M16 8V6a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"></path></svg>';
   copyButton.innerHTML = copyIcon;
   copyButton.addEventListener("click", async () => {
     try {
       await copyChatMessageText(m.text);
       copyButton.classList.add("copied");
-      copyButton.title = "Copied";
-      copyButton.setAttribute("aria-label", "Copied");
+      copyButton.title = localeCopy("copied");
+      copyButton.setAttribute("aria-label", localeCopy("copied"));
       copyButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"></path></svg>';
       window.setTimeout(() => {
         copyButton.classList.remove("copied");
-        copyButton.title = "Copy message";
-        copyButton.setAttribute("aria-label", "Copy message");
+        copyButton.title = localeCopy("copy_message");
+        copyButton.setAttribute("aria-label", localeCopy("copy_message"));
         copyButton.innerHTML = copyIcon;
       }, 1600);
     } catch {
-      copyButton.title = "Unable to copy";
+      copyButton.title = localeCopy("unable_to_copy");
     }
   });
   div.appendChild(copyButton);
@@ -1346,12 +1416,12 @@ function renderComposerPreviews(message) {
     chip.className = "preview-chip";
     const img = document.createElement("img");
     img.src = item.dataUrl;
-    img.alt = item.name || "attached image";
+    img.alt = item.name || t("attach_image");
     chip.appendChild(img);
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "preview-remove";
-    remove.setAttribute("aria-label", "remove image");
+    remove.setAttribute("aria-label", localeCopy("remove_image"));
     remove.innerHTML = "&times;";
     remove.addEventListener("click", () => {
       pendingImages.splice(index, 1);
@@ -1909,11 +1979,8 @@ function providerLabel(provider) {
   return item?.name || provider;
 }
 function pickerText(key) {
-  const copy = {
-    en: { provider: "Search providers...", model: "Search models...", results: "{shown} of {total} models", noProvider: "No matching providers.", noModel: "No matching models." },
-    ja: { provider: "\u30d7\u30ed\u30d0\u30a4\u30c0\u30fc\u3092\u691c\u7d22...", model: "\u30e2\u30c7\u30eb\u3092\u691c\u7d22...", results: "{total}\u4ef6\u4e2d {shown}\u4ef6\u306e\u30e2\u30c7\u30eb", noProvider: "\u4e00\u81f4\u3059\u308b\u30d7\u30ed\u30d0\u30a4\u30c0\u30fc\u306f\u3042\u308a\u307e\u305b\u3093", noModel: "\u4e00\u81f4\u3059\u308b\u30e2\u30c7\u30eb\u306f\u3042\u308a\u307e\u305b\u3093" },
-  };
-  return (copy[state.lang] || copy.en)[key];
+  const keys = { provider: "provider_search", model: "search_models", results: "provider_results", noProvider: "no_provider_matches", noModel: "no_model_matches" };
+  return localeCopy(keys[key]);
 }
 function matchesPickerSearch(query, ...values) {
   const needle = String(query || "").trim().normalize("NFKC").toLocaleLowerCase();
@@ -3015,11 +3082,23 @@ const REPLY_NOTIFICATION_COPY = {
     title: "\u8fd4\u4fe1\u901a\u77e5", subtitle: "\u5225\u306e\u30bf\u30d6\u3067\u4f5c\u696d\u4e2d\u3067\u3082\u3001VIGIL\u306e\u8fd4\u4fe1\u306b\u6c17\u3065\u3051\u308b\u3088\u3046\u306b\u3057\u307e\u3059\u3002", enabled: "VIGIL\u306e\u8fd4\u4fe1\u3092\u901a\u77e5\u3059\u308b", enabled_hint: "web \u30c1\u30e3\u30f3\u30cd\u30eb\u3067\u306e\u8fd4\u4fe1\u5f8c\u306b\u3001\u30bf\u30d6\u30a2\u30a4\u30b3\u30f3\u306e\u8272\u3092\u5909\u3048\u3066\u52b9\u679c\u97f3\u3092\u9cf4\u3089\u3057\u307e\u3059\u3002", volume: "\u901a\u77e5\u97f3\u306e\u97f3\u91cf", sound: "\u901a\u77e5\u97f3", sound_custom: "\u30a2\u30c3\u30d7\u30ed\u30fc\u30c9\u3057\u305f\u97f3\u58f0", upload: "\u30ab\u30b9\u30bf\u30e0\u97f3\u58f0\u3092\u30a2\u30c3\u30d7\u30ed\u30fc\u30c9", test: "\u8a66\u8074", note: "\u30c7\u30d5\u30a9\u30eb\u30c8\u306f\u901a\u77e5\u97f3 1 \u3067\u3059\u3002\u30ab\u30b9\u30bf\u30e0\u97f3\u58f0\u306f\u3053\u306e\u30d6\u30e9\u30a6\u30b6\u5185\u3060\u3051\u306b\u4fdd\u5b58\u3055\u308c\u307e\u3059\u3002", saved: "\u4fdd\u5b58\u3057\u307e\u3057\u305f", saved_custom: "\u30ab\u30b9\u30bf\u30e0\u97f3\u58f0\u3092\u4fdd\u5b58\u3057\u307e\u3057\u305f", no_custom: "\u5148\u306b\u97f3\u58f0\u30d5\u30a1\u30a4\u30eb\u3092\u30a2\u30c3\u30d7\u30ed\u30fc\u30c9\u3057\u3066\u304f\u3060\u3055\u3044", file_large: "2 MB\u672a\u6e80\u306e\u97f3\u58f0\u30d5\u30a1\u30a4\u30eb\u3092\u9078\u629e\u3057\u3066\u304f\u3060\u3055\u3044", save_failed: "\u3053\u306e\u30d6\u30e9\u30a6\u30b6\u306b\u97f3\u58f0\u3092\u4fdd\u5b58\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f"
   }
 };
+REPLY_NOTIFICATION_COPY.zh = {
+  title: "返信通知", subtitle: "別のタブで作業中でも、VIGILの返信に気づけるようにします。",
+  enabled: "VIGILの返信を通知する", enabled_hint: "Webチャンネルでの返信後に、タブアイコンの色を変えて効果音を鳴らします。",
+  volume: "通知音の音量", sound: "通知音", sound_custom: "アップロードした音声", upload: "カスタム音声をアップロード", test: "試聴",
+  note: "4種類の通知音はすべて VIGIL 用にゼロから設計した独自音声です。カスタム音声はブラウザ内だけに保存されます。",
+  saved: "保存しました", saved_custom: "カスタム音声を保存しました", no_custom: "先に音声ファイルをアップロードしてください",
+  file_large: "2MB未満の音声ファイルを選択してください", save_failed: "ブラウザに音声を保存できませんでした",
+  nav_title: "音声通知", nav_hint: "効果音と音量",
+  sound_1: "通知音1", sound_2: "通知音2", sound_3: "通知音3", sound_4: "通知音4",
+};
 Object.assign(REPLY_NOTIFICATION_COPY.en, { nav_title: "Sound notifications", nav_hint: "Alerts and volume", note: "Choose from four built-in effects. Custom audio stays only in this browser." });
 Object.assign(REPLY_NOTIFICATION_COPY.ja, { nav_title: "\u97f3\u58f0\u901a\u77e5", nav_hint: "\u52b9\u679c\u97f3\u3068\u97f3\u91cf", note: "\u6a19\u6e96\u306e\u52b9\u679c\u97f3\u306f4\u7a2e\u985e\u304b\u3089\u9078\u3079\u307e\u3059\u3002\u30ab\u30b9\u30bf\u30e0\u97f3\u58f0\u306f\u3053\u306e\u30d6\u30e9\u30a6\u30b6\u5185\u3060\u3051\u306b\u4fdd\u5b58\u3055\u308c\u307e\u3059\u3002" });
+Object.assign(REPLY_NOTIFICATION_COPY.zh, { nav_title: "声音通知", nav_hint: "提示音和音量", note: "四种提示音均为 VIGIL 原创设计。自定义音频仅保存在此浏览器中。" });
 
 Object.assign(REPLY_NOTIFICATION_COPY.en, { sound_1: "Notification sound 1", sound_2: "Notification sound 2", sound_3: "Notification sound 3", sound_4: "Notification sound 4", note: "All four sounds are original VIGIL effects, designed from zero. Custom audio stays only in this browser." });
 Object.assign(REPLY_NOTIFICATION_COPY.ja, { sound_1: "\u901a\u77e5\u97f3 1", sound_2: "\u901a\u77e5\u97f3 2", sound_3: "\u901a\u77e5\u97f3 3", sound_4: "\u901a\u77e5\u97f3 4", note: "\u6a19\u6e96\u306e4\u7a2e\u985e\u306f\u3059\u3079\u3066 VIGIL \u7528\u306b\u30bc\u30ed\u304b\u3089\u8a2d\u8a08\u3057\u305f\u72ec\u81ea\u97f3\u58f0\u3067\u3059\u3002\u30ab\u30b9\u30bf\u30e0\u97f3\u58f0\u306f\u3053\u306e\u30d6\u30e9\u30a6\u30b6\u5185\u3060\u3051\u306b\u4fdd\u5b58\u3055\u308c\u307e\u3059\u3002" });
+Object.assign(REPLY_NOTIFICATION_COPY.zh, { sound_1: "通知音 1", sound_2: "通知音 2", sound_3: "通知音 3", sound_4: "通知音 4", note: "四种提示音均为 VIGIL 从零设计的原创音效。自定义音频仅保存在此浏览器中。" });
 
 function replyNotificationCopy(key) {
   const language = (typeof state !== "undefined" && state.lang) || clientLang();
@@ -3251,7 +3330,7 @@ async function togglePause() {
 function renderPauseControl(paused) {
   const button = $("pauseBtn");
   if (!button) return;
-  const action = ({ en: paused ? "Resume" : "Pause", ja: paused ? "\u518d\u958b" : "\u4e00\u6642\u505c\u6b62", zh: paused ? "\u7ee7\u7eed" : "\u6682\u505c" })[state.lang] || (paused ? "Resume" : "Pause");
+  const action = ({ en: paused ? "Resume" : "Pause", ja: paused ? "再開" : "一時停止", zh: paused ? "继续" : "暂停" })[state.lang] || (paused ? "Resume" : "Pause");
   button.title = action + " VIGIL (" + shortcutSequenceLabel(shortcutSettings.pause) + ")";
   button.setAttribute("aria-label", action + " VIGIL");
   const label = button.querySelector(".sr-only");
@@ -3293,11 +3372,24 @@ const SHORTCUT_LOCALE = {
   },
   ja: {
     nav_shortcuts: "\u30ad\u30fc\u30dc\u30fc\u30c9\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8", nav_shortcuts_hint: "\u4fee\u98fe\u30ad\u30fc\u306e\u7d44\u307f\u5408\u308f\u305b", eyebrow: "06 / \u30ad\u30fc\u30dc\u30fc\u30c9", title: "\u30ad\u30fc\u30dc\u30fc\u30c9\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8",
-    subtitle: "\u30b7\u30b9\u30c6\u30e0\u3084\u30d6\u30e9\u30a6\u30b6\u306e\u4e88\u7d04\u64cd\u4f5c\u3092\u907f\u3051\u306a\u304c\u3089\u3001\u308f\u304b\u308a\u3084\u3059\u3044\u4fee\u98fe\u30ad\u30fc\u7d44\u307f\u5408\u308f\u305b\u3067 VIGIL \u3092\u64cd\u4f5c\u3067\u304d\u307e\u3059\u3002",
-    safe_note_title: "OS\u3068\u30d6\u30e9\u30a6\u30b6\u3092\u610f\u8b58\u3057\u305f\u8a2d\u8a08\u3067\u3059\u3002", safe_note: "Control\u3001Command\u3001Option\u3001Alt\u3001Shift\u3001Super \u3068\u3001\u82f1\u5b57\u307e\u305f\u306f\u6570\u5b57\u3092\u7d44\u307f\u5408\u308f\u305b\u3066\u4f7f\u3044\u307e\u3059\u3002OS\u3084\u30d6\u30e9\u30a6\u30b6\u306e\u4e88\u7d04\u30ad\u30fc\u306f\u767b\u9332\u3067\u304d\u305a\u3001\u5165\u529b\u6b04\u3092\u64cd\u4f5c\u4e2d\u306f\u767a\u52d5\u3057\u307e\u305b\u3093\u3002",
-    change: "\u5909\u66f4", listening: "\u5165\u529b\u5f85\u3061...", record_prompt: "\u4fee\u98fe\u30ad\u30fc\u3068\u82f1\u5b57\u307e\u305f\u306f\u6570\u5b57\u3092\u540c\u6642\u306b\u62bc\u3057\u3066\u304f\u3060\u3055\u3044\u3002", saved: "\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\u3092\u4fdd\u5b58\u3057\u307e\u3057\u305f\u3002", duplicate: "\u305d\u306e\u7d44\u307f\u5408\u308f\u305b\u306f\u65e2\u306b\u300c{action}\u300d\u306b\u5272\u308a\u5f53\u3066\u3089\u308c\u3066\u3044\u307e\u3059\u3002", invalid: "\u4fee\u98fe\u30ad\u30fc\u30921\u3064\u4ee5\u4e0a\u3068\u3001\u82f1\u5b57\u307e\u305f\u306f\u6570\u5b57\u3092\u7d44\u307f\u5408\u308f\u305b\u3066\u304f\u3060\u3055\u3044\u3002", reserved: "\u305d\u306e\u7d44\u307f\u5408\u308f\u305b\u306f OS \u307e\u305f\u306f\u30d6\u30e9\u30a6\u30b6\u306b\u4e88\u7d04\u3055\u308c\u3066\u3044\u307e\u3059\u3002", reset: "\u521d\u671f\u8a2d\u5b9a\u306b\u623b\u3059", reset_done: "\u521d\u671f\u30b7\u30e7\u30fc\u30c8\u30ab\u30c3\u30c8\u306b\u623b\u3057\u307e\u3057\u305f\u3002",
-    action_theater: "\u30b7\u30a2\u30bf\u30fc\u3092\u958b\u304f", hint_theater: "\u30e9\u30a4\u30d6\u30d3\u30e5\u30fc\u306b\u5207\u308a\u66ff\u3048\u308b", action_chat: "\u30c1\u30e3\u30c3\u30c8\u3092\u958b\u304f", hint_chat: "\u4f1a\u8a71\u753b\u9762\u306b\u5207\u308a\u66ff\u3048\u308b", action_vitals: "\u72b6\u614b\u3092\u958b\u304f", hint_vitals: "\u73fe\u5728\u306e\u72b6\u614b\u3092\u78ba\u8a8d\u3059\u308b", action_activity: "\u30a2\u30af\u30c6\u30a3\u30d3\u30c6\u30a3\u3092\u958b\u304f", hint_activity: "\u6700\u8fd1\u306e\u30a4\u30d9\u30f3\u30c8\u3092\u78ba\u8a8d\u3059\u308b", action_settings: "\u8a2d\u5b9a\u3092\u958b\u304f", hint_settings: "\u8a2d\u5b9a\u753b\u9762\u3078\u79fb\u52d5\u3059\u308b", action_composer: "\u5165\u529b\u6b04\u306b\u30d5\u30a9\u30fc\u30ab\u30b9", hint_composer: "\u30c1\u30e3\u30c3\u30c8\u3092\u958b\u3044\u3066\u5165\u529b\u3092\u59cb\u3081\u308b", action_summary: "\u30bb\u30c3\u30b7\u30e7\u30f3\u6982\u8981\u3092\u5207\u66ff", hint_summary: "\u30af\u30a4\u30c3\u30af\u30d1\u30cd\u30eb\u3092\u958b\u9589\u3059\u308b", action_pause: "VIGIL \u3092\u4e00\u6642\u505c\u6b62\u30fb\u518d\u958b", hint_pause: "\u30aa\u30da\u30ec\u30fc\u30bf\u30fc\u505c\u6b62\u3092\u5207\u308a\u66ff\u3048\u308b",
+    subtitle: "システムやブラウザの予約操作を避けながら、わかりやすい修飾キー組み合わせで VIGIL を操作できます。",
+    safe_note_title: "OSとブラウザを意識した設計です。", safe_note: "Control、Command、Option、Alt、Shift、Super と英字または数字を組み合わせて使います。OSやブラウザの予約キーは登録できず、入力欄操作中は発動しません。",
+    change: "変更", listening: "入力待ち...", record_prompt: "修飾キーと英字または数字を同時に押してください。", saved: "ショートカットを保存しました。", duplicate: "その組み合わせは既に「{action}」に割り当てられています。", invalid: "修飾キーを1つ以上と、英字または数字を組み合わせてください。", reserved: "その組み合わせは OS またはブラウザに予約されています。", reset: "初期設定に戻す", reset_done: "初期ショートカットに戻しました。",
+    action_theater: "シアターを開く", hint_theater: "ライブビューに切り替える", action_chat: "チャットを開く", hint_chat: "会話画面に切り替える", action_vitals: "状態を開く", hint_vitals: "現在の状態を確認する", action_activity: "アクティビティを開く", hint_activity: "最近のイベントを確認する", action_settings: "設定を開く", hint_settings: "設定画面へ移動する", action_composer: "入力欄にフォーカス", hint_composer: "チャットを開いて入力を始める", action_summary: "セッション概要を切替", hint_summary: "クイックパネルを開閉する", action_pause: "VIGIL を一時停止・再開", hint_pause: "オペレーター停止を切り替える",
   },
+};
+SHORTCUT_LOCALE.zh = {
+  nav_shortcuts: "键盘快捷键", nav_shortcuts_hint: "修饰键组合", eyebrow: "06 / 键盘", title: "键盘快捷键",
+  subtitle: "使用熟悉的修饰键组合操作 VIGIL，同时避开系统和浏览器保留快捷键。",
+  safe_note_title: "兼顾系统与浏览器。", safe_note: "将 Control、Command、Option、Alt、Shift 或 Super 与字母或数字组合使用。系统或浏览器保留的组合无法保存，输入时也不会触发。",
+  change: "更改", listening: "正在监听...", record_prompt: "请同时按下一个修饰键和字母或数字。", saved: "快捷键已保存。",
+  duplicate: "该组合已分配给“{action}”。", invalid: "至少需要一个修饰键加字母或数字。", reserved: "该组合已被系统或浏览器保留。",
+  reset: "恢复默认设置", reset_done: "已恢复默认快捷键。",
+  action_theater: "打开剧场", hint_theater: "切换到实时视图", action_chat: "打开对话", hint_chat: "切换到对话",
+  action_vitals: "打开状态", hint_vitals: "查看当前状态", action_activity: "打开活动", hint_activity: "查看近期事件",
+  action_settings: "打开设置", hint_settings: "前往配置", action_composer: "聚焦输入框", hint_composer: "打开对话并开始输入",
+  action_summary: "切换会话摘要", hint_summary: "打开或关闭快速面板", action_pause: "暂停或恢复 VIGIL",
+  hint_pause: "切换操作员暂停控制", section_notifications: "05 / 通知",
 };
 let shortcutCapture = null;
 function shortcutLocale(key) {
@@ -3499,8 +3591,10 @@ function syncModelModeUI(){
 const a=modelSwitchingEnabled,q=(id)=>document.getElementById(id);
 q("modelSwitchingToggle").checked=a;
 q("modelRoleRegion").hidden=q("modelBindingsRegion").hidden=!a;
-q("modelModeTitle").textContent=a?"Auto switch":"Single model";
-q("modelModeDescription").textContent=a?"Role models switch automatically without approval prompts.":"One selected model is used for every role.";
+const modeTitle=q("modelModeTitle"); const modeDescription=q("modelModeDescription");
+modeTitle.textContent=a?localeCopy("auto_switch"):localeCopy("single_model");
+modeDescription.textContent=a?localeCopy("auto_model_description"):localeCopy("single_model_description");
+modeTitle.dataset.dynamicRendered="true"; modeDescription.dataset.dynamicRendered="true";
 if(!a)q("setPurpose").value="cortex";
 }
 async function applyModelMode(enabled){

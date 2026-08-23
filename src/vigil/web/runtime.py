@@ -2680,6 +2680,49 @@ TRANSLATIONS["ja"].update(
     }
 )
 
+# Late dashboard additions: model routing, provider credential guidance, and
+# the workflows shortcut. These are kept with the runtime dictionary so all
+# three languages load before the first paint.
+TRANSLATIONS["en"].update({
+    "nav_workflows": "WORKFLOWS", "model_routing_title": "MODEL ROUTING", "auto_switch": "Auto switch",
+    "single_model": "Single model", "single_model_description": "One selected model is used everywhere.",
+    "auto_model_description": "Role models switch automatically without approval prompts.",
+    "role_region_help": "Choose what you are configuring", "model_region_help": "Provider, model, then apply",
+    "configured_bindings": "Configured bindings", "provider_search": "Search providers...",
+    "provider_key_card_hint": "Connect only the providers you plan to use. Existing keys stay hidden.",
+    "provider_vault_note": "Stored in the OS keyring or encrypted vault - never in config files.",
+    "credential_safety": "Credential safety",
+    "credential_safety_body": "Keys are requested only when you save a provider. Leave an existing key blank to keep it unchanged.",
+    "credential_hidden_after_save": "Not shown after saving", "credential_not_copied": "Not copied to config.yaml",
+    "credential_remove_disconnect": "Remove a key to disconnect", "integrations_hint": "Optional channels and access controls",
+})
+
+TRANSLATIONS["zh"].update({
+    "nav_workflows": "工作流", "model_routing_title": "模型路由", "auto_switch": "自动切换",
+    "single_model": "单模型", "single_model_description": "所有角色都使用同一个已选模型。",
+    "auto_model_description": "角色模型会自动切换，无需逐次确认。",
+    "role_region_help": "选择要配置的角色", "model_region_help": "先选提供商和模型，再应用",
+    "configured_bindings": "已配置绑定", "provider_search": "搜索提供商...",
+    "provider_key_card_hint": "只连接你计划使用的提供商。现有密钥保持隐藏。",
+    "provider_vault_note": "保存在 OS 钥匙串或加密保管库中，绝不写入配置文件。",
+    "credential_safety": "凭据安全", "credential_safety_body": "只有在保存提供商时才会请求密钥。保留现有密钥为空即可维持不变。",
+    "credential_hidden_after_save": "保存后不会显示", "credential_not_copied": "不会复制到 config.yaml",
+    "credential_remove_disconnect": "删除密钥即可断开连接", "integrations_hint": "可选频道和访问控制",
+})
+
+TRANSLATIONS["ja"].update({
+    "nav_workflows": "ワークフロー", "model_routing_title": "モデルルーティング", "auto_switch": "自動切替",
+    "single_model": "単一モデル", "single_model_description": "選択した1つのモデルを全役割で使用します。",
+    "auto_model_description": "承認を求めずに役割ごとのモデルを自動切替します。",
+    "role_region_help": "設定する役割を選択します", "model_region_help": "プロバイダとモデルを選び、適用します",
+    "configured_bindings": "設定済みバインド", "provider_search": "プロバイダーを検索...",
+    "provider_key_card_hint": "利用予定のプロバイダーだけ接続します。既存キーは非表示のままです。",
+    "provider_vault_note": "OSキーチェーンまたは暗号化ボールトに保存され、設定ファイルには書き込まれません。",
+    "credential_safety": "認証情報の安全性", "credential_safety_body": "プロバイダーを保存するときだけキーを要求します。既存キーは空欄のままで維持されます。",
+    "credential_hidden_after_save": "保存後は表示されません", "credential_not_copied": "config.yaml にはコピーされません",
+    "credential_remove_disconnect": "キーを削除すると切断されます", "integrations_hint": "任意のチャンネルとアクセス制御",
+})
+
 # Sandbox work areas (permission settings screen).
 TRANSLATIONS["en"].update(
     {

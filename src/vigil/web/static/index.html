@@ -7,7 +7,7 @@
 <title>VIGIL — console</title>
 <link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="/style.css?v=accent-menu-polish">
-<link rel="stylesheet" href="/audit-improvements.css?v=design-audit-2">
+<link rel="stylesheet" href="/audit-improvements.css?v=design-audit-3">
 <link rel="stylesheet" href="/model-provider-rebuild.css?v=1">
 <style id="pause-control-override">
   /* Keep the hit area aligned with neighboring topbar controls. */
@@ -70,14 +70,14 @@
 <body data-view="theater">
 
 <noscript>
-  <p style="padding:16px;font-family:ui-monospace,monospace">VIGIL needs JavaScript to load your workspace. Enable JavaScript and reload this page.</p>
+  <noscript data-noscript-i18n>VIGIL needs JavaScript to load your workspace. Enable JavaScript and reload this page.</noscript>
 </noscript>
 
 <header class="topbar">
   <div class="brand">
     <span class="brand-orb" id="brandOrb" aria-hidden="true"></span>
     <span class="brand-name">VIGIL</span>
-    <span class="brand-tag">workspace</span>
+    <span class="brand-tag" data-i18n="brand_tag">workspace</span>
   </div>
 
   <nav class="tabs" id="tabs" role="tablist" aria-label="views">
@@ -91,7 +91,7 @@
   <div class="topbar-right">
     <span class="conn-pill" id="connPill" role="status">
       <span class="conn-dot" id="connDot" aria-hidden="true"></span>
-      <span class="conn-label" id="connLabel">connecting…</span>
+      <span class="conn-label" id="connLabel" data-conn-i18n="connecting">connecting…</span>
     </span>
     <button class="pause-btn" id="pauseBtn" type="button" aria-pressed="false" aria-label="Pause VIGIL" title="Pause VIGIL (Ctrl+Shift+P)">
       <svg class="pause-btn-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -109,7 +109,7 @@
       </div>
     </div>
     <button class="icon-btn" id="openCui" type="button" title="Open VIGIL CUI" aria-label="Open VIGIL CUI">CUI</button>
-    <a class="icon-btn specialist-link" href="/specialists" title="Open specialist workspace">WORKFLOWS</a>
+    <a class="icon-btn specialist-link" href="/specialists" title="Open specialist workspace" aria-label="Open specialist workspace"><span data-i18n="nav_workflows">WORKFLOWS</span></a>
     <button class="icon-btn" id="themeToggle" title="toggle light / dark theme" data-gloss="g_theme_toggle">◐</button>
     <div class="accent-ctl" id="accentCtl">
       <button class="icon-btn accent-btn" id="accentBtn" type="button" aria-expanded="false" aria-haspopup="dialog" data-gloss="g_accent" title="theme color">
@@ -190,11 +190,11 @@
           </div>
         </div>
         <div class="stage-context" role="note" aria-label="live context">
-          <div class="stage-context-head"><span class="stage-context-kicker">LIVE CONTEXT</span><span class="stage-context-signal"><i></i> ONLINE</span></div>
+          <div class="stage-context-head"><span class="stage-context-kicker" data-stage-i18n="live_context">LIVE CONTEXT</span><span class="stage-context-signal"><i aria-hidden="true"></i> <span data-stage-i18n-text="online">ONLINE</span></span></div>
           <div class="context-orbit" aria-hidden="true"><span class="context-orbit-core"></span><span class="context-orbit-ring ring-a"></span><span class="context-orbit-ring ring-b"></span></div>
-          <div class="stage-context-caption">CURRENT LOOP</div>
+          <div class="stage-context-caption" data-stage-i18n="current_loop">CURRENT LOOP</div>
           <div class="stage-context-phase" id="stageContextPhase">idle</div>
-          <div class="stage-context-grid"><div class="context-stat"><span>MINDS</span><strong id="stageContextMinds">0</strong></div><div class="context-stat"><span>SIGNAL</span><strong id="stageContextSignalText">quiet</strong></div></div>
+          <div class="stage-context-grid"><div class="context-stat"><span data-stage-i18n="active_roles">MINDS</span><strong id="stageContextMinds">0</strong></div><div class="context-stat"><span data-stage-i18n="signal_label">SIGNAL</span><strong id="stageContextSignalText">quiet</strong></div></div>
         </div>
       </section>
 
@@ -421,20 +421,20 @@
     <span class="live-badge" data-i18n="active_badge">ACTIVE</span>
   </div>
   <section class="model-mode-region" aria-labelledby="model-mode-title">
-    <div><span class="panel-kicker" id="model-mode-title">MODEL ROUTING</span><strong id="modelModeTitle">Single model</strong><small id="modelModeDescription">One selected model is used everywhere.</small></div>
-    <label class="model-mode-toggle" for="modelSwitchingToggle"><span>Auto switch</span><input id="modelSwitchingToggle" type="checkbox" role="switch" aria-describedby="modelModeDescription"><i aria-hidden="true"></i></label>
+    <div><span class="panel-kicker" id="model-mode-title" data-i18n="model_routing_title">MODEL ROUTING</span><strong id="modelModeTitle" data-mode-state="single_model">Single model</strong><small id="modelModeDescription" data-mode-state-description="single_model_description">One selected model is used everywhere.</small></div>
+    <label class="model-mode-toggle" for="modelSwitchingToggle"><span data-i18n="auto_switch">Auto switch</span><input id="modelSwitchingToggle" type="checkbox" role="switch" aria-describedby="modelModeDescription"><i aria-hidden="true"></i></label>
   </section>
   <div class="model-workspace">
     <section class="model-role-region" id="modelRoleRegion" aria-labelledby="model-role-step">
-      <div class="model-region-header"><span class="panel-kicker" id="model-role-step" data-i18n="step_role">STEP 1: ROLE</span><span class="model-region-help">Choose what you are configuring</span></div>
+      <div class="model-region-header"><span class="panel-kicker" id="model-role-step" data-i18n="step_role">STEP 1: ROLE</span><span class="model-region-help" data-i18n="role_region_help">Choose what you are configuring</span></div>
       <div id="purposeCards" class="purpose-cards model-role-list"></div>
       <select id="setPurpose" class="visually-hidden" aria-label="purpose"></select>
     </section>
     <section class="model-config-region" aria-labelledby="model-config-step">
-      <div class="model-region-header"><span class="panel-kicker" id="model-config-step" data-i18n="step_model">STEP 2: MODEL</span><span class="model-region-help">Provider, model, then apply</span></div>
+      <div class="model-region-header"><span class="panel-kicker" id="model-config-step" data-i18n="step_model">STEP 2: MODEL</span><span class="model-region-help" data-i18n="model_region_help">Provider, model, then apply</span></div>
       <div class="model-field-grid">
-        <label class="model-control provider-control"><span class="model-control-label" data-i18n="provider">Provider</span><input id="providerSearch" class="picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search providers..." aria-label="Search providers" aria-controls="setProvider"><select id="setProvider" aria-label="provider"></select></label>
-        <label class="model-control model-control-model" id="modelPicker"><span class="model-control-label" data-i18n="model">Model</span><input id="modelSearch" class="picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search models..." aria-label="Search models" aria-controls="setModel" disabled><select id="setModel" disabled aria-label="model"><option data-i18n="fetch_models">fetch models...</option></select></label>
+        <label class="model-control provider-control"><span class="model-control-label" data-i18n="provider">Provider</span><input id="providerSearch" class="picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search providers..." data-picker-i18n="provider" aria-controls="setProvider"><select id="setProvider" aria-label="provider"></select></label>
+        <label class="model-control model-control-model" id="modelPicker"><span class="model-control-label" data-i18n="model">Model</span><input id="modelSearch" class="picker-search" type="search" autocomplete="off" spellcheck="false" placeholder="Search models..." data-picker-i18n="model" aria-controls="setModel" disabled><select id="setModel" disabled aria-label="model"><option data-i18n="fetch_models">fetch models...</option></select></label>
         <label class="model-control thinking-control" id="thinkingPicker"><span class="model-control-label" data-i18n="thinking_level">LLM thinking level</span><select id="modelThinkingLevel" aria-label="LLM thinking level" aria-describedby="thinkingPickerHint"><option value="low" data-i18n="thinking_low">low</option><option value="medium" data-i18n="thinking_medium">medium</option><option value="high" data-i18n="thinking_high">high</option></select><small id="thinkingPickerHint" data-i18n="thinking_level_hint">Controls reasoning effort for compatible models.</small></label>
       </div>
       <div class="model-selection-state" id="modelNote" role="status"><span class="preview-icon" aria-hidden="true">i</span><span data-i18n="model_preview_hint">Select a provider to load its available models.</span></div>
@@ -442,17 +442,17 @@
     </section>
   </div>
   <section class="model-bindings-region" id="modelBindingsRegion" aria-labelledby="model-bindings-heading">
-    <div class="binding-list-head"><div><span id="model-bindings-heading" data-i18n="all_bindings">VIGIL roles</span><small data-i18n="binding_list_hint">Each role can use a different model</small></div><span class="bindings-caption">Configured bindings</span></div>
+    <div class="binding-list-head"><div><span id="model-bindings-heading" data-i18n="all_bindings">VIGIL roles</span><small data-i18n="binding_list_hint">Each role can use a different model</small></div><span class="bindings-caption" data-i18n="configured_bindings">Configured bindings</span></div>
     <div class="binding-table" id="bindingTable"></div>
   </section>
 </section>
 <section class="settings-section provider-access-v2" id="provider-access">
   <div class="section-heading provider-section-heading"><div><div class="eyebrow" data-i18n="section_02">02 / PROVIDER ACCESS</div><h2 data-i18n="provider_access_title">Connect your providers</h2><p data-i18n="provider_access_subtitle">Keys are stored securely and never written into config.yaml.</p></div><span class="vault-badge"><span data-i18n="secure_storage">secure storage</span></span></div>
   <div class="provider-access-layout">
-    <section class="provider-key-card" aria-labelledby="provider-keys-heading"><div class="provider-card-heading"><div><span class="panel-kicker" id="provider-keys-heading" data-i18n="api_keys">provider API keys</span><p>Connect only the providers you plan to use. Existing keys stay hidden.</p></div><span class="lock-note" data-i18n="lock_keys">stored securely</span></div><div class="provider-vault-note">Stored in the OS keyring or encrypted vault - never in config files.</div><div id="secretProviders" class="secret-provider-list"></div></section>
-    <aside class="provider-security-card"><span class="provider-security-icon" aria-hidden="true">KEY</span><h3>Credential safety</h3><p>Keys are requested only when you save a provider. Leave an existing key blank to keep it unchanged.</p><ul><li>Not shown after saving</li><li>Not copied to config.yaml</li><li>Remove a key to disconnect</li></ul></aside>
+    <section class="provider-key-card" aria-labelledby="provider-keys-heading"><div class="provider-card-heading"><div><span class="panel-kicker" id="provider-keys-heading" data-i18n="api_keys">provider API keys</span><p data-i18n="provider_key_card_hint">Connect only the providers you plan to use. Existing keys stay hidden.</p></div><span class="lock-note" data-i18n="lock_keys">stored securely</span></div><div class="provider-vault-note" data-i18n="provider_vault_note">Stored in the OS keyring or encrypted vault - never in config files.</div><div id="secretProviders" class="secret-provider-list"></div></section>
+    <aside class="provider-security-card"><span class="provider-security-icon" aria-hidden="true">KEY</span><h3 data-i18n="credential_safety">Credential safety</h3><p data-i18n="credential_safety_body">Keys are requested only when you save a provider. Leave an existing key blank to keep it unchanged.</p><ul><li data-i18n="credential_hidden_after_save">Not shown after saving</li><li data-i18n="credential_not_copied">Not copied to config.yaml</li><li data-i18n="credential_remove_disconnect">Remove a key to disconnect</li></ul></aside>
   </div>
-  <details class="provider-integrations" open><summary><span><span class="panel-kicker" data-i18n="messaging">messaging apps</span><small>Optional channels and access controls</small></span><span class="lock-note" data-i18n="optional_label">optional</span></summary><div class="provider-integrations-body"><div id="secretMessaging"></div><div class="field telegram-allowlist"><label data-i18n="tg_label">Telegram allowed chat IDs</label><input id="cfgTelegramChats" placeholder="123456789, -100123456789"><div class="row"><button class="ghost-btn" id="saveTelegramChats" data-i18n="save_allowlist">save allowlist</button><span class="save-status" id="tgSaveStatus"></span></div></div></div></details>
+  <details class="provider-integrations" open><summary><span><span class="panel-kicker" data-i18n="messaging">messaging apps</span><small data-i18n="integrations_hint">Optional channels and access controls</small></span><span class="lock-note" data-i18n="optional_label">optional</span></summary><div class="provider-integrations-body"><div id="secretMessaging"></div><div class="field telegram-allowlist"><label data-i18n="tg_label">Telegram allowed chat IDs</label><input id="cfgTelegramChats" placeholder="123456789, -100123456789"><div class="row"><button class="ghost-btn" id="saveTelegramChats" data-i18n="save_allowlist">save allowlist</button><span class="save-status" id="tgSaveStatus"></span></div></div></div></details>
 </section>
         <section class="settings-section" id="behavior">
           <div class="section-heading"><div><div class="eyebrow" data-i18n="section_03">03 / BEHAVIOR</div><h2 data-i18n="behavior_title">Make VIGIL feel right</h2><p data-i18n="behavior_subtitle">Defaults are a good starting point. Change these only when you know why.</p></div></div>
@@ -526,7 +526,7 @@
         </section>
 
         <section class="settings-section" id="notifications">
-          <div class="section-heading"><div><div class="eyebrow">05 / NOTIFICATIONS</div><h2 data-reply-i18n="title">Reply notifications</h2><p data-reply-i18n="subtitle">Make a VIGIL reply noticeable even while you are working in another tab.</p></div></div>
+          <div class="section-heading"><div><div class="eyebrow" data-shortcut-i18n="section_notifications">05 / NOTIFICATIONS</div><h2 data-reply-i18n="title">Reply notifications</h2><p data-reply-i18n="subtitle">Make a VIGIL reply noticeable even while you are working in another tab.</p></div></div>
           <div class="notification-card">
             <label class="notification-toggle"><input type="checkbox" id="replyNotifyEnabled" checked><span><b data-reply-i18n="enabled">Notify when VIGIL replies</b><small data-reply-i18n="enabled_hint">Changes the tab icon and plays a sound after a web reply.</small></span></label>
             <div class="notification-grid">
@@ -558,7 +558,7 @@
         </section>
         <section class="settings-section" id="shortcuts">
           <div class="section-heading"><div><div class="eyebrow" data-shortcut-i18n="eyebrow">06 / KEYBOARD</div><h2 data-shortcut-i18n="title">Keyboard shortcuts</h2><p data-shortcut-i18n="subtitle">Use familiar modifier keys for VIGIL actions while avoiding reserved system and browser shortcuts.</p></div></div><div class="shortcut-card">
-            <div class="shortcut-list" id="shortcutList" role="list" aria-label="Keyboard shortcuts"></div>
+            <div class="shortcut-list" id="shortcutList" role="list"></div>
             <div class="shortcut-actions"><span class="save-status" id="shortcutStatus" aria-live="polite"></span><button class="ghost-btn" id="resetShortcuts" type="button" data-shortcut-i18n="reset">Restore defaults</button></div>
           </div>
         </section>
@@ -589,7 +589,7 @@
   </div>
 </div>
 
-<script src="/static-copy.js"></script><script src="/app.js"></script>
+<script src="/app.js"></script>
 <script src="/audit-improvements.js?v=design-audit-2"></script>
 <script src="/specialists.js?v=specialists-v3"></script>
 </body>

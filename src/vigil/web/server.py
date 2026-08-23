@@ -151,7 +151,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
         return self._json(self.server.runtime.translations())
       if path == "/api/branding":
         return self._json(self.server.runtime.branding())
-      if path in ("/app.js", "/style.css", "/static-copy.js", "/brand.js", "/audit-improvements.js", "/audit-improvements.css", "/model-provider-rebuild.css", "/specialists.js", "/specialists.css", "/favicon.svg", "/favicon-reply.svg", "/favicon.ico"):
+      if path in ("/app.js", "/style.css", "/brand.js", "/audit-improvements.js", "/audit-improvements.css", "/model-provider-rebuild.css", "/specialists.js", "/specialists.css", "/favicon.svg", "/favicon-reply.svg", "/favicon.ico"):
         return self._send_static(path.lstrip("/"))
       if path.startswith("/sounds/") or path.startswith("/assets/"):
         return self._send_static(path.lstrip("/"))
@@ -537,7 +537,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
     target = Path(_static_dir()) / "specialists.html"
     if not target.is_file():
       return self._json({"error": "specialist surface not found"}, status=404)
-    body = target.read_text(encoding="utf-8").replace(
+    raw = target.read_text(encoding="utf-8").replace('<html lang="ja"', f'<html lang="{self.server.runtime.lang}"', 1)
+    body = raw.replace(
       "</head>", self.server.runtime.branding_script_tag() + "</head>", 1
     ).encode("utf-8")
     self.send_response(HTTPStatus.OK)
