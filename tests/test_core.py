@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from vigil.common.clock import Clock
 from vigil.common.loom import Creed, Loom
 from vigil.common.memorydb import MemoryStore
 from vigil.common.schema import Thought, Urge
@@ -686,6 +687,76 @@ def test_explicit_no_reply_request_is_respected(demesne):
         assert runner.hits == 1
         assert core.vitals.fatigue == 0.05
         assert core.state.last_sleep_iso
+
+    def test_pause_does_not_accumulate_sleep_pressure(self, demesne):
+        """Paused time is neither wakefulness nor sleep debt."""
+        wall = {"now": datetime.now(UTC)}
+        mono = {"now": 100.0}
+        clock = Clock(wall=lambda: wall["now"], monotonic=lambda: mono["now"])
+        core = _core(demesne, clock=clock)
+        tick = Tick(
+            tick_id="tick_pause_pressure",
+            timestamp=clock.iso(),
+            arousal=0.5,
+            interval_seconds=0.0,
+            pending_events_count=0,
+        )
+
+        async def scenario():
+            await core.start()
+            try:
+                await core.handle_tick(tick)
+                awake_pressure = core.vitals.sleep_pressure
+
+                core.pause()
+                wall["now"] += timedelta(hours=2)
+                mono["now"] += 2 * 3600
+                await core.handle_tick(tick)
+
+                core.resume()
+                wall["now"] += timedelta(seconds=1)
+                mono["now"] += 1
+                pressure = core.vitals.compute_sleep_pressure(
+                    loom_size=core.loom.size(),
+                    time_since_sleep=core._seconds_since_sleep(),
+                )
+                return awake_pressure, pressure
+            finally:
+                await core.stop()
+
+        awake_pressure, resumed_pressure = asyncio.run(scenario())
+        assert core._last_tick_mono == pytest.approx(mono["now"])
+        assert core.state.born_iso == clock.iso()
+        assert resumed_pressure < awake_pressure + 0.01
+
+    def test_restart_before_first_sleep_resets_offline_pressure(self, demesne):
+        """Offline time before the first sleep must not count as wakefulness."""
+
+        class FakeSleepRunner:
+            def __init__(self):
+                self.hits = 0
+
+            async def run_cycle(self, core):
+                self.hits += 1
+
+        async def scenario():
+            first = _core(demesne, sleep_runner=FakeSleepRunner())
+            await first.start()
+            original_born = first.state.born_iso
+            original_fatigue = first.vitals.fatigue
+            await first.stop()
+
+            restarted = _core(demesne, sleep_runner=FakeSleepRunner())
+            await restarted.start()
+            assert restarted.state.last_sleep_iso == ""
+            assert restarted.state.born_iso != original_born
+            assert restarted._seconds_since_sleep() < 10
+            assert restarted.vitals.fatigue <= max(original_fatigue, 0.60)
+            await restarted.stop()
+            return restarted
+
+        core = asyncio.run(scenario())
+        assert core.state.born_iso == core.clock.iso()
 
 
 class TestContextPersistence:

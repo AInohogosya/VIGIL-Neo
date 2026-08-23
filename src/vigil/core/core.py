@@ -205,7 +205,15 @@ class VigilCore:
         # anchor would push an exhausted instance straight past the sleep
         # threshold on its first tick after restart. From here the pressure
         # climbs gradually and the first cycle fires like any later one.
-        if not self.state.born_iso:
+        # A never-slept deme measures pressure from its birth anchor while
+        # running, but offline time must not count as wakefulness. Re-anchor
+        # on restart so resuming cannot fire a sleep cycle immediately.
+        if not self.state.last_sleep_iso or not self.state.born_iso:
+            self.state.born_iso = self.clock.iso()
+        if not self.state.last_sleep_iso:
+            # A never-slept deme measures pressure from its birth anchor while
+            # running, but offline time must not count as wakefulness. Re-anchor
+            # on restart so resuming cannot fire a sleep cycle immediately.
             self.state.born_iso = self.clock.iso()
         if self.executive_controller is not None:
             recovered = self.executive_controller.lifecycle.recover_after_restart()
@@ -445,6 +453,7 @@ class VigilCore:
     # --- tick handler (Section 6.3) ------------------------------------------
     async def handle_tick(self, tick: Tick) -> None:
         if self._stop_requested or self.is_paused():
+            self._last_tick_mono = self.clock.monotonic()
             return
         now_mono = self.clock.monotonic()
         dt = now_mono - self._last_tick_mono if self._last_tick_mono else 1.0
