@@ -7,8 +7,8 @@
   const SKIP_ROOTS = ["#chatScroll"];
 
   let current = (typeof window.__VIGIL_BRAND__ === "string" && window.__VIGIL_BRAND__.trim()) || DEFAULT_BRAND;
-  // Every name ever applied; older names must keep resolving to the current
-  // one after a live rename so re-rendered UI never regresses.
+  // Names applied in this page lifetime; they keep resolving after a live
+  // rename so re-rendered UI never regresses to an old product name.
   const known = new Set([DEFAULT_BRAND, current]);
 
   const pattern = () => {
@@ -78,11 +78,8 @@
     document.documentElement.style.setProperty("--brand-name", cssString);
   }
 
-  let observer = null;
   let pending = null;
-  let applying = false;
   const schedule = () => {
-    if (applying) return;
     if (pending) return;
     pending = window.setTimeout(() => {
       pending = null;
@@ -91,14 +88,9 @@
   };
 
   function applyAll() {
-    applying = true;
-    try {
-      applyBrandProperty();
-      applyTitle();
-      walk(document.body);
-    } finally {
-      applying = false;
-    }
+    applyBrandProperty();
+    applyTitle();
+    walk(document.body);
   }
 
   window.VIGILBrand = {
@@ -116,25 +108,16 @@
 
   applyBrandProperty();
   applyTitle();
+  const observe = () => new MutationObserver(schedule).observe(document.documentElement, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+    attributeFilter: BRAND_ATTRS,
+  });
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      applyAll();
-      observer = new MutationObserver(schedule);
-      observer.observe(document.documentElement, {
-        childList: true,
-        characterData: true,
-        subtree: true,
-        attributeFilter: BRAND_ATTRS,
-      });
-    });
+    document.addEventListener("DOMContentLoaded", () => { applyAll(); observe(); }, { once: true });
   } else {
     applyAll();
-    observer = new MutationObserver(schedule);
-    observer.observe(document.documentElement, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-      attributeFilter: BRAND_ATTRS,
-    });
+    observe();
   }
 })();
