@@ -145,11 +145,34 @@ def _wechat_allowlist(cfg: Config) -> set[str]:
 
 
 # Secret fields surfaced by the Settings tab. Values never leave the box:
-# only presence is reported back to the browser.
+# only presence is reported back to the browser. The LLM entries carry
+# provider metadata so they still render as provider rows when the
+# ai-provider-kit bridge is unavailable (e.g. no Node.js on this device).
 SECRET_FIELDS: list[dict[str, Any]] = [
-    {"key": "openai:api_key", "label": "OpenAI API key", "secret": True},
-    {"key": "anthropic:api_key", "label": "Anthropic API key", "secret": True},
-    {"key": "nim:api_key", "label": "NIM API key (optional)", "secret": True},
+    {
+        "key": "openai:api_key",
+        "label": "OpenAI API key",
+        "secret": True,
+        "provider": "openai",
+        "providerName": "OpenAI",
+        "envVar": "OPENAI_API_KEY",
+    },
+    {
+        "key": "anthropic:api_key",
+        "label": "Anthropic API key",
+        "secret": True,
+        "provider": "anthropic",
+        "providerName": "Anthropic",
+        "envVar": "ANTHROPIC_API_KEY",
+    },
+    {
+        "key": "nim:api_key",
+        "label": "NIM API key (optional)",
+        "secret": True,
+        "provider": "nvidia-nim",
+        "providerName": "NVIDIA NIM",
+        "envVar": "NVIDIA_API_KEY",
+    },
     {"key": "telegram:api_key", "label": "Telegram bot token", "secret": True},
     {"key": "whatsapp:access_token", "label": "WhatsApp access token", "secret": True},
     {"key": "whatsapp:app_secret", "label": "WhatsApp app secret", "secret": True},

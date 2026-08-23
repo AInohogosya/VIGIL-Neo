@@ -317,6 +317,22 @@ class TestWebRuntimeSecrets:
         )
         assert stored["stored"] is True
 
+    def test_fallback_fields_still_render_provider_rows(self, tmp_path: Path, monkeypatch):
+        """Without the ai-provider-kit bridge (e.g. no Node.js on PATH), the
+        static fields must carry provider metadata so the Settings tab keeps
+        showing the LLM API key inputs."""
+        import vigil.web.provider_kit as provider_kit
+
+        monkeypatch.setattr(provider_kit, "providers", lambda: [])
+        rt = WebRuntime(_cfg_for(tmp_path))
+        status = rt.secrets_status()
+        by_key = {field["key"]: field for field in status["fields"]}
+        assert by_key["openai:api_key"]["provider"] == "openai"
+        assert by_key["anthropic:api_key"]["provider"] == "anthropic"
+        assert by_key["nim:api_key"]["provider"] == "nvidia-nim"
+        messaging = by_key["telegram:api_key"]
+        assert not messaging.get("provider")
+
 
 class TestWebRuntimeBindings:
     def test_bindings_lists_purposes_and_providers(self, demesne):

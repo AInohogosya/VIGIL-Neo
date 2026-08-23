@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 
 @lru_cache(maxsize=1)
@@ -24,6 +27,11 @@ def providers() -> list[dict[str, Any]]:
         )
         data = json.loads(result.stdout)
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        log.warning(
+            "provider catalog unavailable (is Node.js installed and on PATH?) "
+            "- falling back to built-in secret fields",
+            exc_info=True,
+        )
         return []
     return [
         {
